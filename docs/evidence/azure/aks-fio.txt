@@ -1,0 +1,10 @@
+test	result
+seqread_1disk	113 IOPS	113 MiB/s	p99 242 ms
+seqread_4disks_parallel	440 IOPS	440 MiB/s	p99 208 ms
+seqwrite_1disk	126 IOPS	126 MiB/s	p99 256 ms
+seqwrite_4disks_parallel	440 IOPS	440 MiB/s	p99 214 ms
+randread_1disk	594 IOPS	2 MiB/s	p99 109 ms
+randread_4disks_parallel	2426 IOPS	9 MiB/s	p99 109 ms
+randwrite_1disk	603 IOPS	2 MiB/s	p99 109 ms
+randwrite_4disks_parallel	2410 IOPS	9 MiB/s	p99 108 ms
+

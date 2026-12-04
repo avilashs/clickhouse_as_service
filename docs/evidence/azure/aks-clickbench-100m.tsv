@@ -1,0 +1,175 @@
+1	1	0.058	0
+1	2	0.062	0
+1	3	0.056	0
+2	1	0.059	0
+2	2	0.057	0
+2	3	0.057	0
+3	1	0.309	0
+3	2	0.140	0
+3	3	0.128	0
+4	1	1.076	0
+4	2	0.161	0
+4	3	0.157	0
+5	1	0.959	0
+5	2	0.846	0
+5	3	0.724	0
+6	1	2.653	0
+6	2	1.567	0
+6	3	1.670	0
+7	1	0.136	0
+7	2	0.087	0
+7	3	0.080	0
+8	1	0.098	0
+8	2	0.089	0
+8	3	0.092	0
+9	1	1.500	0
+9	2	1.330	0
+9	3	1.317	0
+10	1	1.562	0
+10	2	1.636	0
+10	3	1.549	0
+11	1	1.284	0
+11	2	0.394	0
+11	3	0.336	0
+12	1	0.453	0
+12	2	0.397	0
+12	3	0.433	0
+13	1	1.313	0
+13	2	1.054	0
+13	3	1.037	0
+14	1	1.531	0
+14	2	1.454	0
+14	3	1.476	0
+15	1	1.467	0
+15	2	1.259	0
+15	3	1.424	0
+16	1	0.777	0
+16	2	0.766	0
+16	3	0.736	0
+17	1	2.957	0
+17	2	2.589	0
+17	3	3.350	0
+18	1	1.269	0
+18	2	1.213	0
+18	3	1.225	0
+19	1	5.405	0
+19	2	4.872	0
+19	3	5.103	0
+20	1	0.118	0
+20	2	0.059	0
+20	3	0.064	0
+21	1	13.656	0
+21	2	1.097	0
+21	3	0.943	0
+22	1	2.351	0
+22	2	0.244	0
+22	3	0.236	0
+23	1	11.998	0
+23	2	1.893	0
+23	3	1.927	0
+24	1	2.494	0
+24	2	0.174	0
+24	3	0.162	0
+25	1	0.166	0
+25	2	0.148	0
+25	3	0.157	0
+26	1	0.532	0
+26	2	0.545	0
+26	3	0.654	0
+27	1	0.173	0
+27	2	0.151	0
+27	3	0.158	0
+28	1	0.425	0
+28	2	0.369	0
+28	3	0.372	0
+29	1	12.582	0
+29	2	4.785	0
+29	3	5.025	0
+30	1	0.141	0
+30	2	0.144	0
+30	3	0.153	0
+31	1	1.095	0
+31	2	0.731	0
+31	3	0.712	0
+32	1	4.248	0
+32	2	0.799	0
+32	3	0.787	0
+33	1	5.537	0
+33	2	5.372	0
+33	3	5.436	0
+34	1	24.897	0
+34	2	23.912	0
+34	3	35.247	0
+35	1	41.792	0
+35	2	13.820	0
+35	3	12.503	0
+36	1	1.635	0
+36	2	0.719	0
+36	3	0.744	0
+37	1	0.141	0
+37	2	0.125	0
+37	3	0.125	0
+38	1	0.129	0
+38	2	0.092	0
+38	3	0.088	0
+39	1	0.107	0
+39	2	0.089	0
+39	3	0.084	0
+40	1	0.336	0
+40	2	0.185	0
+40	3	0.195	0
+41	1	0.116	0
+41	2	0.076	0
+41	3	0.070	0
+42	1	0.080	0
+42	2	0.070	0
+42	3	0.070	0
+43	1	0.090	0
+43	2	0.068	0
+43	3	0.066	0
+
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+/tmp/03-clickbench.sh: line 12: /proc/sys/vm/drop_caches: Read-only file system
+queries=43 cold_total=149.7s hot2_total=75.6s hot3_total=86.9s failed_runs=0
+
