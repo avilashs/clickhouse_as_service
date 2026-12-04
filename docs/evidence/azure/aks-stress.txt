@@ -1,0 +1,22 @@
+== (a) optimizer rewrite of the REGEXP_REPLACE query: is it equivalent? (it was proposed after literals were redacted to '?')
+original groups, rows: 3007986	81032736
+rewrite  groups, rows: 19720796	81032736
+== (b) concurrency on one pod (max_server_memory_usage =  in use at start)
+c=4: localhost:9000, queries: 26, errors: 1, QPS: 0.225, RPS: 18173884.903, MiB/s: 356.847, result RPS: 2.381, result MiB/s: 0.000. 50% 2.715 sec. 95% 87.951 sec. 99% 98.480 sec. 
+   errors: 1, memory-limit: 1
+c=16: localhost:9000, queries: 70, errors: 5, QPS: 0.305, RPS: 24776706.659, MiB/s: 448.409, result RPS: 3.320, result MiB/s: 0.000. 50% 8.149 sec. 95% 165.939 sec. 99% 196.975 sec. 
+   errors: 5, memory-limit: 5
+c=64: localhost:9000, queries: 137, errors: 202, QPS: 0.720, RPS: 42030354.202, MiB/s: 446.584, result RPS: 5.766, result MiB/s: 0.000. 50% 9.960 sec. 95% 46.493 sec. 99% 130.764 sec. 
+   errors: 202, memory-limit: 202
+== (c) ingest: 4 writers x 12 inserts x 1M rows (200-byte payload) into a replicated table on the jbod policy
+chi-bench-bench-0-1	9000	0		2	0
+chi-bench-bench-0-2	9000	0		1	0
+chi-bench-bench-0-0	9000	0		0	0
+ingest: 48000000 rows in 50 s = 960000 rows/s
+replicas synced after 106 s
+d1	4	3.44 GiB
+d2	4	3.47 GiB
+d3	5	1.91 GiB
+d4	3	1007.28 MiB
+STRESS-DONE
+
