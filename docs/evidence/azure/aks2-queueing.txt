@@ -1,0 +1,9 @@
+max_concurrent_queries now: 6
+== concurrency 16 with queueing
+localhost:9000, queries: 48, QPS: 0.530, RPS: 44141107.456, MiB/s: 1076.841, result RPS: 5.831, result MiB/s: 0.000. 50% 15.980 sec. 95% 63.776 sec. 99% 71.104 sec. 
+errors: 0, memory-limit: 0, too-many-queries: 0
+== concurrency 64 with queueing
+localhost:9000, queries: 95, errors: 15, QPS: 0.616, RPS: 50510577.734, MiB/s: 1207.613, result RPS: 6.721, result MiB/s: 0.000. 50% 53.131 sec. 95% 116.811 sec. 99% 148.584 sec. 
+errors: 15, memory-limit: 0, too-many-queries: 15
+QUEUE-DONE
+

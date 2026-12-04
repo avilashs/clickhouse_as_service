@@ -1,0 +1,5 @@
+# Applied with: kubectl patch chi bench -n ch --type merge --patch-file chi-queue.patch.yaml
+spec:
+  configuration:
+    settings:
+      max_concurrent_queries: 6
