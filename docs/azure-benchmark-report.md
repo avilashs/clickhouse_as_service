@@ -31,15 +31,15 @@ Two clusters were built and deleted. **Everything is gone from Azure** (only the
 
 \* **Not comparable.** On the VMs I dropped the page cache before each query; inside a pod that is not allowed, so the AKS "cold" figure is not cold.
 
-**AKS was slower on the hot runs (about 1.7x in total; the two `GROUP BY URL` queries Q34 and Q35 took 24 s and 14 s against 5.4 s and 5.2 s on the VMs).** I did not find the cause. Differences I know of, none tested: the pod's memory limit is 10 GiB (server memory cap about 9 GiB) against about 13 GiB on a VM, page cache is charged to the pod's cgroup, and AKS system components share the nodes. Do not read this as "AKS costs 1.7x"; read it as "the pod sizing needs tuning before AKS numbers mean anything".
+**AKS was slower on the hot runs (about 1.7x in total; the two `GROUP BY URL` queries Q34 and Q35 took 24 s and 14 s against 5.4 s and 5.2 s on the VMs, which is 86% of the gap, and their AKS runs varied between 12 and 42 s).** I did not find the cause. Differences I know of, none tested: the pod's memory limit is 10 GiB (server memory cap about 9 GiB) against about 13 GiB on a VM, page cache is charged to the pod's cgroup, and AKS system components share the nodes. Do not read this as "AKS costs 1.7x"; read it as "the pod sizing needs tuning before AKS numbers mean anything".
 
 ## Stress
 
 | Test (one node, mixed 6-query workload, 60 s per level) | VM, 40 M rows, 13 GiB cap | AKS, 100 M rows, 9 GiB cap |
 |---|---|---|
 | 4 clients | 2.5 QPS, p99 5.7 s, 0 errors | 0.23 QPS, p50 2.7 s, p95 88 s, **1 memory-limit error** |
-| 16 clients | 6 of 154 failed (`MEMORY_LIMIT_EXCEEDED`), p99 31 s | 5 of 70 failed, p95 166 s |
-| 64 clients | 153 of 207 failed, p99 46 s | **202 failed**, 137 succeeded |
+| 16 clients | 154 queries, 6 errors (`MEMORY_LIMIT_EXCEEDED`), p99 31 s | 70 queries, 5 errors, p95 166 s |
+| 64 clients | 207 queries, 153 errors reported, p99 46 s | 137 queries, 202 errors reported, p99 131 s |
 
 **The two columns use different table sizes, so they are not a like-for-like comparison.** What they do show, in both: with no limits, concurrency turns into memory errors, not into slowness, because every query wants hundreds of MB to GB of memory on 100 M rows.
 
@@ -73,3 +73,6 @@ Azure's cost API lags by hours; at the time of writing it shows **$0.62 for the 
 - Parts of this report rest on run 1's numbers, which have no raw logs (see above).
 - Not a Basalt cell: the AKS cluster ran the operator and ClickHouse directly, with no control plane, gateway, gVisor, NetworkPolicy or admission policies. It does show that the engine's StatefulSet/PVC pattern works on AKS with 4 PVCs per pod as a JBOD volume.
 - Security: I retrieved the Foundry key through Azure's management API, passed it to one pod as a file for the optimizer run, and deleted the cluster afterwards. It is not in git. If you want the key rotated, regenerate it in the portal.
+
+
+A detailed, chart-based version of the stress and optimizer sections: `docs/azure-stress-optimizer-report.html`.
