@@ -9,7 +9,7 @@ OPW=$(head -c 24 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 20)
 $C -q "DROP USER IF EXISTS optimizer"
 $C -q "CREATE USER optimizer IDENTIFIED WITH sha256_password BY '$OPW' HOST IP '127.0.0.1'"
 $C -q "GRANT SELECT ON bench.* TO optimizer"
-for t in query_log tables columns data_skipping_indices projections parts databases; do $C -q "GRANT SELECT ON system.\$t TO optimizer"; done
+for t in query_log tables columns data_skipping_indices projections parts databases; do $C -q "GRANT SELECT ON system.$t TO optimizer"; done
 $C -q "CREATE SETTINGS PROFILE IF NOT EXISTS optimizer_profile SETTINGS readonly = 2, max_execution_time = 60, max_memory_usage = 3000000000, max_threads = 2 TO optimizer"
 apt-get install -y -qq python3-venv git >/dev/null 2>&1
 python3 -m venv /opt/qopt && /opt/qopt/bin/pip install -q --upgrade pip

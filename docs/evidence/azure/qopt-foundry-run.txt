@@ -1,0 +1,13 @@
+Query optimizer run 55635761ccc5 on clickhouse/bench [notify-only]: 5 queries analysed, 1 manual_action_required
+- query 10586328954964159660 (cpu, time, memory): SELECT URL, COUNT(*) AS c FROM hits GROUP BY URL ORDER BY c DESC LIMIT 10;
+    best: model-router score=8.0: The exact top-10 counts require scanning every row, and the existing plan already reads only URL and uses top-K aggregation, so no safe query rewrite or supported index change is likely to improve it.
+- query 14683953250462516903 (cpu, time, memory): SELECT 1, URL, COUNT(*) AS c FROM hits GROUP BY 1, URL ORDER BY c DESC LIMIT 10;
+    best: model-router score=9.0: The query must scan all rows to compute exact URL counts, and the plan already reads only URL and uses top-K aggregation, so no eligible rewrite or index can materially reduce the work.
+- query 253675975512583586 (cpu, time): SELECT REGEXP_REPLACE(Referer, '^https?://(?:www\.)?([^/]+)/.*$', '\1') AS k, AVG(length(Referer)) AS l, COUNT(*) AS ...
+    best: model-router score=6.0: Remove the no-op REGEXP_REPLACE(Referer,'?','?') from the GROUP BY (it replaces '?' with '?', so k equals Referer), eliminating expensive regexp evaluation over ~300M rows.
+    [MANUAL] SELECT Referer AS k, AVG(length(Referer)) AS l, COUNT(*) AS c, MIN(Referer) FROM hits WHERE Referer <> '?' GROUP BY k HAVING COUNT(*) > 1... :: query rewrite must be changed in the application (validated with EXPLAIN)
+- query 5116997380176867796 (cpu, memory): SELECT UserID, extract(minute FROM EventTime) AS m, SearchPhrase, COUNT(*) FROM hits GROUP BY UserID, m, SearchPhrase...
+    best: gpt-5.3-chat score=9.0: The query already uses ClickHouse’s efficient aggregation/top-K path, and because there is no filtering on the sorting key, a full table scan and full aggregation are required to produce the exact global top 10 groups.
+- query 2503600111420455808 (time, memory): SELECT WatchID, ClientIP, COUNT(*) AS c, SUM(IsRefresh), AVG(ResolutionWidth) FROM hits GROUP BY WatchID, ClientIP OR...
+    best: model-router score=9.0: The query already uses a full scan, reads only the required columns, and applies top-K sorting; without a filter or an existing aggregate projection, there is no safe rewrite or supported index change that avoids aggregating all rows.
+
