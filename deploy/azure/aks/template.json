@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {"type": "string", "defaultValue": "centralindia"},
+    "kubernetesVersion": {"type": "string", "defaultValue": "1.36"},
+    "chNodeCount": {"type": "int", "defaultValue": 3},
+    "chVmSize": {"type": "string", "defaultValue": "Standard_E4as_v5"}
+  },
+  "resources": [{
+    "type": "Microsoft.ContainerService/managedClusters",
+    "apiVersion": "2024-05-01",
+    "name": "chbench-aks",
+    "location": "[parameters('location')]",
+    "sku": {"name": "Base", "tier": "Free"},
+    "identity": {"type": "SystemAssigned"},
+    "properties": {
+      "dnsPrefix": "chbench",
+      "kubernetesVersion": "[parameters('kubernetesVersion')]",
+      "enableRBAC": true,
+      "agentPoolProfiles": [
+        {"name": "sys", "mode": "System", "count": 1, "vmSize": "Standard_D2as_v5", "osType": "Linux", "osDiskSizeGB": 64, "osDiskType": "Managed", "type": "VirtualMachineScaleSets", "availabilityZones": ["1"]},
+        {"name": "chpool", "mode": "User", "count": "[parameters('chNodeCount')]", "vmSize": "[parameters('chVmSize')]", "osType": "Linux", "osDiskSizeGB": 64, "osDiskType": "Managed", "type": "VirtualMachineScaleSets", "availabilityZones": ["1", "2", "3"], "nodeLabels": {"pool": "clickhouse"}}
+      ],
+      "networkProfile": {"networkPlugin": "azure", "networkPluginMode": "overlay", "loadBalancerSku": "standard", "outboundType": "loadBalancer"},
+      "autoUpgradeProfile": {"upgradeChannel": "none"}
+    }
+  }]
+}

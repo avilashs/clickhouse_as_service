@@ -1,0 +1,53 @@
+# 1 shard x 3 replicas, one pod per node; JBOD = four PVCs (d1..d4) as the four disks of one volume.
+# Memory: 24 GiB requested, 27 GiB limit (run 2 used 8.5 GiB / 10 GiB on 16 GiB nodes). Edit the two numbers to change it.
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata: {name: bench, namespace: ch}
+spec:
+  defaults: {templates: {podTemplate: ch, dataVolumeClaimTemplate: data}}
+  configuration:
+    zookeeper: {nodes: [{host: keeper-bench, port: 2181}]}
+    clusters:
+    - name: bench
+      layout: {shardsCount: 1, replicasCount: 3}
+    files:
+      config.d/storage.xml: |
+        <clickhouse><storage_configuration>
+          <disks>
+            <d1><path>/mnt/d1/clickhouse/</path></d1><d2><path>/mnt/d2/clickhouse/</path></d2>
+            <d3><path>/mnt/d3/clickhouse/</path></d3><d4><path>/mnt/d4/clickhouse/</path></d4>
+          </disks>
+          <policies><jbod><volumes><jbod_volume><disk>d1</disk><disk>d2</disk><disk>d3</disk><disk>d4</disk></jbod_volume></volumes></jbod></policies>
+        </storage_configuration></clickhouse>
+  templates:
+    podTemplates:
+    - name: ch
+      spec:
+        nodeSelector: {pool: clickhouse}
+        securityContext: {fsGroup: 101}
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {clickhouse.altinity.com/chi: bench}}
+              topologyKey: kubernetes.io/hostname
+        initContainers:
+        - name: prepare-disks
+          image: busybox:1.36
+          command: [sh, -c, "for d in d1 d2 d3 d4; do mkdir -p /mnt/$d/clickhouse && chown -R 101:101 /mnt/$d; done"]
+          volumeMounts: [{name: d1, mountPath: /mnt/d1}, {name: d2, mountPath: /mnt/d2}, {name: d3, mountPath: /mnt/d3}, {name: d4, mountPath: /mnt/d4}]
+        containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:26.8.34.13
+          resources: {requests: {cpu: "3", memory: 24Gi}, limits: {memory: 27Gi}}
+          volumeMounts:
+          - {name: data, mountPath: /var/lib/clickhouse}
+          - {name: d1, mountPath: /mnt/d1}
+          - {name: d2, mountPath: /mnt/d2}
+          - {name: d3, mountPath: /mnt/d3}
+          - {name: d4, mountPath: /mnt/d4}
+    volumeClaimTemplates:
+    - {name: data, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 20Gi}}}}
+    - {name: d1, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 128Gi}}}}
+    - {name: d2, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 128Gi}}}}
+    - {name: d3, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 128Gi}}}}
+    - {name: d4, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 128Gi}}}}

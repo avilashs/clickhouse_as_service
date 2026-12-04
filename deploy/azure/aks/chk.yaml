@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: ch}
+---
+apiVersion: clickhouse-keeper.altinity.com/v1
+kind: ClickHouseKeeperInstallation
+metadata: {name: bench, namespace: ch}
+spec:
+  defaults: {templates: {podTemplate: keeper, dataVolumeClaimTemplate: keeper-data}}
+  configuration:
+    clusters:
+    - name: keeper
+      layout: {replicasCount: 3}
+    settings: {logger/level: information, listen_host: 0.0.0.0}
+  templates:
+    podTemplates:
+    - name: keeper
+      spec:
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {clickhouse-keeper.altinity.com/chk: bench}}
+              topologyKey: kubernetes.io/hostname
+        containers:
+        - name: clickhouse-keeper
+          image: clickhouse/clickhouse-keeper:26.8.34.13
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+    volumeClaimTemplates:
+    - name: keeper-data
+      spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 10Gi}}}

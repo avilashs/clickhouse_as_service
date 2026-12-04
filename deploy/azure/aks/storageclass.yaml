@@ -1,0 +1,9 @@
+# One Azure Standard SSD managed disk per PersistentVolumeClaim, XFS, no host caching, zonal.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: chxfs}
+provisioner: disk.csi.azure.com
+parameters: {skuName: StandardSSD_LRS, fsType: xfs, cachingMode: None}
+reclaimPolicy: Delete
+allowVolumeExpansion: true
+volumeBindingMode: WaitForFirstConsumer
