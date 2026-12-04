@@ -47,7 +47,7 @@ Two clusters were built and deleted. **Everything is gone from Azure** (only the
 
 ## Top queries and recommendations (optimizer report)
 
-The query optimizer (`avilashs/query_optimizer`, commit `8f5454d`, **report only, never applied**, literals redacted before text left for an LLM) ran with **two Azure AI Foundry deployments** (`gpt-5.3-chat`, `model-router`) recommending and `gpt-5.3-chat` as judge, over the 48 h `query_log` of the AKS cluster. Its full output: [qopt-foundry-run.txt](evidence/azure/qopt-foundry-run.txt). Before that, `qopt collect` without an LLM on the VM cluster gave the same top set ([qopt-collect.txt](evidence/azure/qopt-collect.txt)).
+The query optimizer (`avilashs/query_optimizer`, commit `8f5454d`, **report only, never applied**, literals redacted before text left for an LLM) ran with **two Azure AI Foundry deployments** (`gpt-5.3-chat`, `model-router`) recommending and `gpt-5.3-chat` as judge, over the 48 h `query_log` of the AKS cluster. Its full output: [qopt-foundry-run.txt](evidence/azure/qopt-foundry-run.txt). Before that, `qopt collect` without an LLM on the VM cluster gave the same top set (that output was lost with the container, so only the AKS run is in the repo).
 
 | # | Query (ClickBench) | Cost on 100 M rows | Optimizer's recommendation | My check |
 |---|---|---|---|---|
