@@ -1,0 +1,12 @@
+rows before: 48000000
+18:07:24 deleting chi-bench-bench-0-2-0
+pod "chi-bench-bench-0-2-0" deleted from ch namespace
+18:08:31 pod Ready again after 67 s
+18:08:36 replica caught up after 72 s
+18:08:51 ok=215 fail=0 first_error=
+chi-bench-bench-0-0-0	91200000
+chi-bench-bench-0-1-0	91200000
+chi-bench-bench-0-2-0	91200000
+0 restarts; node aks-chpool-23909720-vmss000000
+KILL-DONE
+
