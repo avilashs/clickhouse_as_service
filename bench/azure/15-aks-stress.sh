@@ -15,11 +15,12 @@ SELECT UserID, count() FROM bench.hits GROUP BY UserID ORDER BY count() DESC LIM
 SELECT URL, count() c FROM bench.hits GROUP BY URL ORDER BY c DESC LIMIT 10;
 SELECT CounterID, avg(length(URL)) l, count() c FROM bench.hits WHERE URL != '' GROUP BY CounterID HAVING c > 100000 ORDER BY l DESC LIMIT 25;
 SQL
-echo "== (b) concurrency on one pod (max_server_memory_usage = $($C -q "SELECT formatReadableSize(value) FROM system.asynchronous_metrics WHERE metric='MemoryTracking' LIMIT 1") in use at start)"
+echo "== (b) concurrency on one pod; pod memory limit $(( $(cat /sys/fs/cgroup/memory.max) / 1048576 )) MiB, server cap $($C -q "SELECT formatReadableSize(value) FROM system.asynchronous_metrics WHERE metric = 'jemalloc.resident'" 2>/dev/null) resident at start"
 for c in 4 16 64; do
   clickhouse-benchmark -c $c -t 60 --continue_on_errors < mix.sql > c$c.txt 2>&1
   echo "c=$c: $(awk '/QPS:/{blk=""} {blk=blk $0 "\n"} END{printf "%s", blk}' c$c.txt | grep -E "QPS:|^(50|95|99)%" | tr -s '\t \n' ' ')"
   echo "   errors: $(grep -c '^Code:' c$c.txt), memory-limit: $(grep -c 'Code: 241' c$c.txt)"
+  echo "   peak query memory in query_log during this level: $($C -q "SYSTEM FLUSH LOGS; SELECT formatReadableSize(max(memory_usage)) FROM system.query_log WHERE event_time > now() - 70 AND type != 'QueryStart'")"
 done
 echo "== (c) ingest: 4 writers x 12 inserts x 1M rows (200-byte payload) into a replicated table on the jbod policy"
 $C -q "DROP TABLE IF EXISTS bench.ingest ON CLUSTER bench SYNC"
