@@ -20,8 +20,11 @@ export ATTACK_API=http://127.0.0.1:8080 ATTACK_GATEWAY_HTTPS=127.0.0.1:28443 ATT
   ATTACK_SECRETS_DIR=$BASALT_SECRETS_DIR
 LOG=${LOG:-$BASALT_HOME/logs/attack-$(date +%Y%m%d-%H%M%S).log}
 go test -tags attack -count=1 -v -timeout 30m ./test/attack/ 2>&1 | tee "$LOG"
+RC=${PIPESTATUS[0]}
 echo
 echo "== summary ($LOG)"
 grep -E "^\s+--- (PASS|FAIL)" "$LOG" | sed -E 's/ \([0-9.]+s\)//' | sort | uniq -c | awk '{print $2, $3}' | sort | uniq -c
 grep -cE "^\s+--- PASS" "$LOG" | xargs echo "passed subtests:"
 grep -cE "^\s+--- FAIL" "$LOG" | xargs echo "failed subtests:"
+# exit with go test's status, not grep's (grep -c exits 1 when it counts zero failures)
+exit "$RC"

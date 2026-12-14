@@ -18,7 +18,8 @@ export BASALT_DOMAIN=db.example.com
 export BASALT_CELL_PROFILE=local
 export BASALT_CELL_AGENT_TOKEN=$(openssl rand -hex 24)
 export BASALT_TENANT_TOKEN=$(openssl rand -hex 24)
-export BASALT_API_TOKENS=demo:\$BASALT_TENANT_TOKEN
+export BASALT_TENANT2_TOKEN=$(openssl rand -hex 24)   # project "rival", for test/attack/run.sh
+export BASALT_API_TOKENS=demo:\$BASALT_TENANT_TOKEN,rival:\$BASALT_TENANT2_TOKEN
 EOT
   chmod 600 "$ENVF"
 fi

@@ -25,7 +25,8 @@ deliberately not the backup URL's spelling (`…svc.cluster.local`), so that the
 | `nvme` cluster (dt-1, 1×2) on node-bound volumes on two dedicated nodes, data replicated | pass |
 | NVMe replica loses its volume | **failed, fixed**: see below. After the fix, the replica restores itself |
 | `ssd` | unchanged code path (no StorageClass set on kind); covered by the M1–M5 suites, not rerun here |
-| Attack suite regression | **not run**: the session's container was replaced before it started |
+| Attack suite regression (M3 suite; tenant A on the `object` cluster, tenant B on an `ssd` cluster in another project) | **pass**: 108 tests (99 subtests), 0 failed, the same set as the M5 run ([log](storage-backends-attack-regression.log)) |
+| Data after a full restart of Docker and the cell | pass: obj2 2,000,000 rows on both replicas, also read with the file cache off (from the bucket); nvme1 2,000,000 on both |
 
 ## Object cluster
 
@@ -144,3 +145,12 @@ replica 1: count() = 2000000, sum(id) = 1999999000000 (same as replica 0); is_re
 - Garage refuses an admin token file that is group-readable (a Secret mount is 0440 under fsGroup); the fixture
   passes the token as `GARAGE_ADMIN_TOKEN` from the Secret instead.
 - The NVMe stand-in StorageClass is now applied by hack/cell-up.sh.
+
+## Recovery after a Docker restart (for the record)
+
+The attack run came after the host's Docker daemon restarted (the kind nodes and the cell survived). Recovery
+with hack/vm-recover.sh needed three manual steps, none related to storage. The Temporal dev server timed out
+starting while the nodes booted, and was started again. A kube-router pod failed its liveness probe until it
+was recreated. The gateway and operator restarts failed on etcd timeouts and were retried. hack/dev-up.sh now
+also creates the second tenant (`rival`) that test/attack/run.sh needs; run.sh now exits with the test
+result, not with the exit code of its last `grep`.
