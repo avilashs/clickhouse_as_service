@@ -614,6 +614,9 @@ func serverSettings(n names, c model.Cluster, size model.Size, cell model.Cell) 
 	for k, v := range stabilityServerSettings(size, c.Spec.StorageGiB, c.Spec.Tier, cell.Profile == "local") {
 		s[k] = v
 	}
+	if c.Spec.Backend() == model.StorageObject {
+		systemLogsOnLocalDisk(s)
+	}
 	return s
 }
 

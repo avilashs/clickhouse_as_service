@@ -185,3 +185,19 @@ func egressTo(namespace string, podSelector map[string]string, cidrs []string, p
 	}
 	return []any{map[string]any{"to": to, "ports": tcp(port)}}
 }
+
+// systemLogsOnLocalDisk keeps the system log tables of an object cluster on the replica's own
+// volume. merge_tree/storage_policy would otherwise put them in the bucket too, and they flush
+// every few seconds and merge all the time: a live 2-replica cluster wrote ~13,000 objects per
+// replica in its first minutes, most of them log parts, each a billed write on Azure and S3. The
+// logs are per-replica diagnostics, so they gain nothing from the bucket. A table configured with
+// an <engine> takes no separate storage_policy element, so its policy goes into the engine.
+func systemLogsOnLocalDisk(s map[string]any) {
+	for t := range systemLogTTLDays {
+		if e, ok := s[t+"/engine"].(string); ok {
+			s[t+"/engine"] = e + " SETTINGS storage_policy = 'default'"
+			continue
+		}
+		s[t+"/storage_policy"] = "default"
+	}
+}

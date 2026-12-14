@@ -4,6 +4,9 @@
 # less disk free than that), and Garage's is 25 MB. A real cell uses its cloud's object store
 # (docs/dependencies.md). The store has no STS, so the fixture uses one long-lived key, kept in the
 # control plane's secret store and handed to the servers only inside a job's named collection.
+# ADR-0009 also uses it as the object store of "object" clusters: the control plane creates one bucket
+# and one key per cluster through Garage's admin API (port 3903, token in Secret backup-store-admin,
+# which hack/backup-store-up.sh creates). Server pods may reach port 3900 only.
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: backup-store-config, namespace: basalt-system}
@@ -19,6 +22,8 @@ data:
     [s3_api]
     s3_region = "us-east-1"   # what ClickHouse and minio-go sign for by default
     api_bind_addr = "0.0.0.0:3900"
+    [admin]
+    api_bind_addr = "0.0.0.0:3903"   # token from GARAGE_ADMIN_TOKEN (a Secret mount is 0440 under fsGroup, which Garage refuses)
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -39,19 +44,20 @@ spec:
         image: dxflrs/garage:v2.5.0
         imagePullPolicy: IfNotPresent
         command: ["/garage", "-c", "/etc/garage/garage.toml", "server"]
-        ports: [{name: s3, containerPort: 3900}]
-        resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}
+        ports: [{name: s3, containerPort: 3900}, {name: admin, containerPort: 3903}]
+        env: [{name: GARAGE_ADMIN_TOKEN, valueFrom: {secretKeyRef: {name: backup-store-admin, key: token}}}]
+        resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 512Mi}}
         securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
         volumeMounts:
         - {name: config, mountPath: /etc/garage}
         - {name: data, mountPath: /data}
       volumes:
       - {name: config, configMap: {name: backup-store-config}}
-      - {name: data, emptyDir: {sizeLimit: 600Mi}}
+      - {name: data, emptyDir: {sizeLimit: 8Gi}}
 ---
 apiVersion: v1
 kind: Service
 metadata: {name: backup-store, namespace: basalt-system}
 spec:
   selector: {app: backup-store}
-  ports: [{name: s3, port: 3900, targetPort: 3900}]
+  ports: [{name: s3, port: 3900, targetPort: 3900}, {name: admin, port: 3903, targetPort: 3903}]

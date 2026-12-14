@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -248,7 +250,20 @@ func (a *Agent) applySchema(ctx context.Context, d engine.Desired, host string, 
 		var next []schemaObject
 		var lastErr error
 		for _, o := range pending {
-			if err := exec(idempotent(o.Create)); err != nil {
+			err := exec(idempotent(o.Create))
+			if err != nil && strings.HasPrefix(o.Engine, "Replicated") {
+				// a replacement replica (its volume was lost: routine on local NVMe) still has its
+				// old entry in Keeper, so CREATE stops at REPLICA_ALREADY_EXISTS. Drop the stale
+				// entry and create the table again: the replica then clones from its peers.
+				if zkPath, ok := staleOwnReplica(err, replicaName(ctx, c)); ok {
+					if derr := exec(fmt.Sprintf("SYSTEM DROP REPLICA '%s' FROM ZKPATH '%s'", escape(replicaName(ctx, c)), escape(zkPath))); derr != nil {
+						err = fmt.Errorf("%w (dropping its stale Keeper entry: %v)", err, derr)
+					} else {
+						err = exec(idempotent(o.Create))
+					}
+				}
+			}
+			if err != nil {
 				next = append(next, o)
 				lastErr = fmt.Errorf("%s: %w", o.key(), err)
 				continue
@@ -273,6 +288,40 @@ func (a *Agent) applySchema(ctx context.Context, d engine.Desired, host string, 
 	}
 	return n, nil
 }
+
+// staleReplicaRE matches ClickHouse's REPLICA_ALREADY_EXISTS (253) message, which names the
+// expanded Keeper path: "Replica <table path>/replicas/<replica> already exists".
+var staleReplicaRE = regexp.MustCompile(`Replica (/\S+)/replicas/([^/\s]+) already exists`)
+
+// staleOwnReplica says whether err is REPLICA_ALREADY_EXISTS for this host's own replica name,
+// and returns the table's Keeper path. Only the host's own name qualifies: the entry of any other
+// replica is never touched. This path runs only for a replica that has just started and lacks the
+// table, and SYSTEM DROP REPLICA itself refuses a replica that is active or a table that exists
+// locally.
+func staleOwnReplica(err error, self string) (string, bool) {
+	var ex *clickhouse.Exception
+	if self == "" || !errors.As(err, &ex) || ex.Code != 253 {
+		return "", false
+	}
+	m := staleReplicaRE.FindStringSubmatch(ex.Message)
+	if m == nil || m[2] != self {
+		return "", false
+	}
+	return m[1], true
+}
+
+// replicaName is the host's {replica} macro, "" if it cannot be read.
+func replicaName(ctx context.Context, c clickhouse.Conn) string {
+	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var n string
+	if c.QueryRow(qctx, "SELECT getMacro('replica')").Scan(&n) != nil {
+		return ""
+	}
+	return n
+}
+
+func escape(s string) string { return strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) }
 
 func quoteIdent(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
 

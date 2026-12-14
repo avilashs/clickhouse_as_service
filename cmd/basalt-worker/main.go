@@ -15,9 +15,9 @@ import (
 
 	"github.com/avilashs/clickhouse_as_service/internal/backup"
 	"github.com/avilashs/clickhouse_as_service/internal/config"
-	"github.com/avilashs/clickhouse_as_service/internal/objectstore"
 	"github.com/avilashs/clickhouse_as_service/internal/engine"
 	"github.com/avilashs/clickhouse_as_service/internal/engine/clickhouse"
+	"github.com/avilashs/clickhouse_as_service/internal/objectstore"
 	"github.com/avilashs/clickhouse_as_service/internal/secrets"
 	"github.com/avilashs/clickhouse_as_service/internal/store"
 	"github.com/avilashs/clickhouse_as_service/internal/workflows"

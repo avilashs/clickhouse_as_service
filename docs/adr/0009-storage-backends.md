@@ -1,6 +1,7 @@
 # ADR-0009: Storage backends: network SSD, local NVMe, object storage
 
-Status: Accepted (implementation in progress). Date: 2026-12-14
+Status: Accepted. Implemented and tested on the local kind cell with Garage; Azure Blob not yet tested live
+(docs/evidence/storage-backends-live.md). Date: 2026-12-14
 
 ## Context
 
@@ -45,6 +46,15 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
   it, on the local volume). A storage policy `object` uses the cache disk, and it is the **default policy for new
   MergeTree tables** (`merge_tree/storage_policy`). A tenant can still name the policy `default` (the local
   volume) explicitly; that volume has the same free-space reserve as an SSD cluster, so it fails safe.
+- **System log tables stay on the local volume.** Without this, `merge_tree/storage_policy` put `query_log`,
+  `metric_log`, `part_log` and the rest in the bucket too; they flush every few seconds and merge constantly. On
+  the live test a 2-replica cluster wrote about 17,500 objects per replica within an hour, almost all of them
+  log parts, against 31 objects for a cluster with the fix and the same 2M-row table. Every one is a billed
+  write on Azure and S3, and the logs are per-replica diagnostics that gain nothing from the bucket.
+- The object store host is **not** added to `remote_url_allow_hosts`. ClickHouse does not check disks defined in
+  the server configuration against it (the object disk works without it) but does check disks a tenant creates
+  from SQL (`disk = disk(type='s3', …)` is refused with UNACCEPTABLE_URL), so leaving it out keeps tenants from
+  pointing their own dynamic disks at the store.
 - **Credentials never enter the stored desired state or the ClickHouse configuration in plain text.** The
   rendered Secret holds `{{secret:…}}` placeholders that are resolved only when the agent fetches the desired
   state; the server reads them from environment variables (`from_env`). Tenants cannot read either.
@@ -54,7 +64,7 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
 
 | Store | Bucket/container | Credentials | Status |
 |---|---|---|---|
-| Garage (local fixture) | admin API `CreateBucket` | a Garage key allowed on that bucket only | implemented, tested on kind |
+| Garage (local fixture) | admin API v2 `CreateBucket` | a Garage key allowed on that bucket only (read, write; not owner) | implemented, tested live on kind |
 | Azure Blob | ARM: container in the cell's storage account | a service SAS for that container (read, add, create, write, delete, list), one year, rotation not built yet | implemented, not yet tested live |
 | AWS S3 | | a per-cluster IAM user or a scoped role | not implemented |
 
@@ -62,8 +72,12 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
 
 - It does not remove shard rebalancing: data still belongs to a shard's tables.
 - It does not reduce replica copies (see zero-copy above).
-- A lost NVMe node needs its PersistentVolumeClaim deleted so the pod can start elsewhere and re-fetch. The cell
-  agent does not do that automatically yet.
+- A lost NVMe node needs its PersistentVolumeClaim deleted so the pod can start elsewhere. The cell agent does
+  not delete it automatically yet. Once the replica starts on an empty volume, the agent **does** restore it:
+  the replica's old entry in Keeper made `CREATE TABLE` fail with REPLICA_ALREADY_EXISTS (a bug in the M5 schema
+  copy, found by this test, which also hit SSD clusters whose volume was lost), so the agent now drops the
+  stale entry for that host's own replica name and creates the table again, and the replica clones from its
+  peers. Tested: 2,000,000 rows back with the same checksum, about 6 seconds after the agent ran.
 - Write operations on object storage are billed per request and scale with merges; the cost has to be measured
   per workload.
 

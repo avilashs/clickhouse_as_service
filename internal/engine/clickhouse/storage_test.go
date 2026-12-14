@@ -201,3 +201,35 @@ func TestRenderNVMeAndSSDClasses(t *testing.T) {
 		t.Fatalf("ssd volume class: %s", pvc)
 	}
 }
+
+// System logs stay on the replica's volume in an object cluster (live finding: in the bucket they
+// made most of the writes), and only there.
+func TestObjectClusterSystemLogsStayLocal(t *testing.T) {
+	in := testInput()
+	in.Cell = s3Cell()
+	in.Cluster.Spec.Storage = model.StorageObject
+	s := serverSettings(namesFor(in.Cluster.ID), in.Cluster, model.Sizes["t-2"], in.Cell)
+	for _, tbl := range SystemLogTables() {
+		if e, ok := s[tbl+"/engine"].(string); ok {
+			if !strings.HasSuffix(e, "SETTINGS storage_policy = 'default'") {
+				t.Errorf("%s engine keeps the default policy: %q", tbl, e)
+			}
+			if _, both := s[tbl+"/storage_policy"]; both {
+				t.Errorf("%s has an engine and a storage_policy element, which ClickHouse rejects", tbl)
+			}
+			continue
+		}
+		if s[tbl+"/storage_policy"] != "default" {
+			t.Errorf("%s is not pinned to the local policy", tbl)
+		}
+	}
+	in.Cluster.Spec.Storage = model.StorageSSD
+	s = serverSettings(namesFor(in.Cluster.ID), in.Cluster, model.Sizes["t-2"], in.Cell)
+	for k, v := range s {
+		if strings.HasSuffix(k, "/storage_policy") || strings.Contains(fmt_(v), "storage_policy") {
+			t.Errorf("ssd cluster got %s = %v", k, v)
+		}
+	}
+}
+
+func fmt_(v any) string { b, _ := json.Marshal(v); return string(b) }

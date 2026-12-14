@@ -45,6 +45,14 @@ Each cluster starts with one user, `admin`, holding the role `customer_admin`. I
 - **Shared tier.** Your TLS session ends inside your own server pod. The shared gateway routes by SNI and never sees plaintext.
 - **At rest.** Encrypted volumes (EBS with KMS) in cloud cells. Local kind cells have no encryption at rest.
 
+## Where your data lives (storage backends)
+
+You pick one at creation (`storage`); it cannot change later ([ADR-0009](adr/0009-storage-backends.md)).
+
+- **`ssd`** (default): one network volume per replica.
+- **`nvme`**: the node's local NVMe, on the dedicated tier only, with at least 2 replicas. A lost node loses that replica's copy. The platform restores the replica from the others once it is running on a new volume (tested); deleting the lost volume so the pod can move is not yet automatic.
+- **`object`**: your table data is in a bucket (S3) or container (Azure) that belongs to your cluster alone, under one prefix per replica; the local volume holds metadata, the read cache and the system logs. The credentials reach only that bucket (tested: they are refused on every other cluster's bucket and on the backup bucket). They are kept in the platform's secret store and handed to the servers as environment variables. You cannot read them: not through `system.disks`, `file()` or the configuration, and you hold no grant on `s3()`. A disk you create from SQL (`SETTINGS disk = disk(type='s3', …)`) cannot use the server's credentials and cannot point at the store, because the store's host is not in `remote_url_allow_hosts`. Deleting the cluster deletes the bucket, every object in it, and the credentials.
+
 ## Backups, restores and upgrades
 
 - **What is backed up.** Your databases (tables, views, functions), natively, to the cell's object store, on demand or on a schedule (`POST …/backups`). Users, roles and grants are not part of a backup; the platform owns them. A restored cluster has its own credentials.

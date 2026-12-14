@@ -6,6 +6,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 BASALT_HOME=${BASALT_HOME:-/var/lib/basalt}
 BUCKET=basalt-backups
+# admin token for the per-cluster bucket provisioner (ADR-0009): created once, kept in the cell Secret
+# the store reads and in the control plane's secret store
+if ! kubectl -n basalt-system get secret backup-store-admin >/dev/null 2>&1; then
+  kubectl -n basalt-system create secret generic backup-store-admin --from-literal=token="$(openssl rand -hex 32)" >/dev/null
+fi
+ADMIN_TOKEN=$(kubectl -n basalt-system get secret backup-store-admin -o jsonpath='{.data.token}' | base64 -d)
 kubectl apply -f deploy/test/backup-store.yaml >/dev/null
 kubectl -n basalt-system rollout status deploy/backup-store --timeout=180s >/dev/null
 G() { kubectl -n basalt-system exec deploy/backup-store -- /garage -c /etc/garage/garage.toml "$@"; }
@@ -28,7 +34,8 @@ SK=$(echo "$KEY" | awk '/Secret key:/{print $3}')
 # shellcheck disable=SC1091
 ( source "$BASALT_HOME/env"
   printf %s "$AK" | bin/basalt-secret set backup/access-key
-  printf %s "$SK" | bin/basalt-secret set backup/secret-key )
+  printf %s "$SK" | bin/basalt-secret set backup/secret-key
+  printf %s "$ADMIN_TOKEN" | bin/basalt-secret set objectstore/garage-admin-token )
 echo "# add to $BASALT_HOME/env (API and worker):"
 echo "export BASALT_BACKUP_URL=http://backup-store.basalt-system.svc.cluster.local:3900/$BUCKET/"
 echo "export BASALT_BACKUP_EGRESS_NAMESPACE=basalt-system"
@@ -36,3 +43,10 @@ echo "export BASALT_BACKUP_EGRESS_POD_LABELS=app=backup-store"
 echo "export BASALT_BACKUP_CONTROL_ENDPOINT=127.0.0.1:23900   # kubectl -n basalt-system port-forward svc/backup-store 23900:3900"
 echo "export BASALT_BACKUP_ACCESS_KEY=$AK"
 echo "export BASALT_BACKUP_SECRET_KEY=$SK"
+echo "# object-storage clusters (ADR-0009); kubectl -n basalt-system port-forward svc/backup-store 23900:3900 23903:3903"
+echo "export BASALT_OBJECT_ENDPOINT=http://backup-store.basalt-system.svc.cluster.local:3900"
+echo "export BASALT_OBJECT_EGRESS_NAMESPACE=basalt-system"
+echo "export BASALT_OBJECT_EGRESS_POD_LABELS=app=backup-store"
+echo "export BASALT_OBJECT_ADMIN_ENDPOINT=http://127.0.0.1:23903"
+echo "export BASALT_OBJECT_CONTROL_ENDPOINT=127.0.0.1:23900"
+echo "export BASALT_NVME_STORAGE_CLASS=basalt-local-nvme"

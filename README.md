@@ -4,6 +4,8 @@ Open-source, self-hostable platform: tenants request ClickHouse clusters through
 
 **Status: M5 (lifecycle and backup) complete, running locally on kind.** Reports with test results and known limitations: [M1](docs/m1-report.md) (engine on platform), [M2](docs/m2-report.md) (shared and dedicated tiers, admission, audit, gVisor), [M3](docs/m3-report.md) (tenant attack suite, NetworkPolicy enforcement), [M4](docs/m4-report.md) (stability controls, Keeper loss, disk full, insert storms), [M5](docs/m5-report.md) (scale, upgrade, add replica under load; backup, restore, restore verification). What tenants can and cannot do: [security guide](docs/security-guide.md).
 
+**Storage backends** ([ADR-0009](docs/adr/0009-storage-backends.md)): each cluster picks `"storage": "ssd"` (network SSD, the default), `"nvme"` (the node's local NVMe; dedicated tier, 2+ replicas) or `"object"` (Azure Blob or an S3-compatible store, one private bucket per cluster, local disk as cache). Live results on kind: [evidence](docs/evidence/storage-backends-live.md). Azure Blob is implemented but not yet tested live; AWS S3 provisioning is not implemented.
+
 * [Design](docs/clickhouse-design.md) · [ADRs](docs/adr/) · [Dependencies](docs/dependencies.md) · [API (OpenAPI)](api/openapi.yaml)
 * [Phase 0 review](docs/review-2026-11-04.md) and [lab evidence](docs/evidence/2026-11-04-lab.md)
 
@@ -63,6 +65,12 @@ test/e2e/m1.sh
 
 ```bash
 test/e2e/m2.sh
+```
+
+For object-storage and NVMe clusters, set up the Garage fixture and add the variables it prints to `/var/lib/basalt/env`, then `hack/restart.sh api worker`:
+
+```bash
+hack/backup-store-up.sh
 ```
 
 Run the M3 tenant attack suite (it needs two ACTIVE clusters in projects `demo` and `rival`):

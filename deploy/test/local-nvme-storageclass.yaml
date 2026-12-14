@@ -1,0 +1,10 @@
+# Test stand-in for local NVMe on kind (ADR-0009): kind nodes have no NVMe, so the "nvme" backend uses
+# kind's local-path provisioner, which has the property that matters for scheduling: the volume is a
+# directory on one node and never moves. A cloud cell uses the local static provisioner over the
+# instance's NVMe drives instead.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: basalt-local-nvme}
+provisioner: rancher.io/local-path
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer

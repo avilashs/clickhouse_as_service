@@ -1,10 +1,13 @@
 package agent
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
 )
 
 func hs(host string, up time.Duration, dbs []string, objs ...schemaObject) hostSchema {
@@ -85,5 +88,29 @@ func TestIdempotent(t *testing.T) {
 	}
 	if got := idempotent("ATTACH TABLE x"); !strings.HasPrefix(got, "ATTACH") {
 		t.Errorf("unrelated statements stay as they are: %q", got)
+	}
+}
+
+func TestStaleOwnReplica(t *testing.T) {
+	ex := func(code int32, msg string) error { return &clickhouse.Exception{Code: code, Message: msg} }
+	const self = "chi-c1-default-0-1"
+	msg := "Replica /clickhouse/tables/215b5ea8-7d5b-4c95-b94a-47ad2180d169/0/replicas/chi-c1-default-0-1 already exists"
+	if p, ok := staleOwnReplica(ex(253, msg), self); !ok || p != "/clickhouse/tables/215b5ea8-7d5b-4c95-b94a-47ad2180d169/0" {
+		t.Fatalf("own stale replica not recognised: %q %v", p, ok)
+	}
+	for name, err := range map[string]error{
+		"another replica's entry": ex(253, strings.Replace(msg, "default-0-1 ", "default-0-0 ", 1)),
+		"a different error":       ex(57, msg),
+		"not a server exception":  errors.New(msg),
+	} {
+		if _, ok := staleOwnReplica(err, self); ok {
+			t.Errorf("%s: would drop a Keeper entry", name)
+		}
+	}
+	if _, ok := staleOwnReplica(ex(253, msg), ""); ok {
+		t.Error("unknown own name: would drop a Keeper entry")
+	}
+	if got := escape(`a'b\c`); got != `a\'b\\c` {
+		t.Errorf("escape: %s", got)
 	}
 }

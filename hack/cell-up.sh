@@ -64,7 +64,13 @@ if ! kubectl -n kube-system get secret clickhouse-operator >/dev/null 2>&1 || \
     --from-literal=password="$(openssl rand -hex 24)" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   kubectl -n kube-system rollout restart deploy/clickhouse-operator >/dev/null 2>&1 || true
 fi
-kubectl apply --server-side -k deploy/cell/altinity-operator >/dev/null
+# the kustomization holds both the CRDs and a ClickHouseOperatorConfiguration; on a fresh cell the
+# first apply can race CRD registration, so wait for the CRDs and apply again
+if ! kubectl apply --server-side -k deploy/cell/altinity-operator >/dev/null 2>&1; then
+  kubectl wait --for condition=established --timeout=60s \
+    crd/clickhouseoperatorconfigurations.clickhouse.altinity.com crd/clickhouseinstallations.clickhouse.altinity.com >/dev/null
+  kubectl apply --server-side -k deploy/cell/altinity-operator >/dev/null
+fi
 kubectl -n kube-system rollout status deploy/clickhouse-operator --timeout=180s
 
 EG_CHART=${EG_CHART:-/tmp/gateway-helm-$EG_VERSION.tgz}
@@ -74,12 +80,15 @@ helm upgrade --install eg "$EG_CHART" -n envoy-gateway-system --create-namespace
 kubectl create namespace basalt-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -f deploy/cell/envoy-gateway/gateway.yaml >/dev/null
 kubectl -n basalt-system wait gateway/shared --for=condition=Programmed --timeout=180s
+# the "nvme" storage backend's stand-in class (ADR-0009; set BASALT_NVME_STORAGE_CLASS=basalt-local-nvme)
+kubectl apply -f deploy/test/local-nvme-storageclass.yaml >/dev/null
 # placement admission (design §8.3); applied last so the platform components above are in place
 kubectl apply -f deploy/cell/policies/placement.yaml -f deploy/cell/policies/security.yaml >/dev/null
 
 # NetworkPolicy enforcement: kindnet ignores NetworkPolicy, so local cells run kube-router in
 # firewall-only mode beside it (docs/m3-report.md)
-[ -n "$(docker exec "$CLUSTER-worker" crictl images -q basalt-kube-router:v2.11.2 2>/dev/null)" ] || hack/build-kube-router.sh
+# (match on the listing: crictl images -q prints an image even when the name filter matches none)
+docker exec "$CLUSTER-worker" crictl images 2>/dev/null | grep -q "basalt-kube-router *v2.11.2" || hack/build-kube-router.sh
 kubectl apply -f deploy/cell/netpol/kube-router.yaml >/dev/null
 kubectl -n kube-system rollout status ds/kube-router --timeout=180s >/dev/null
 echo "cell $CLUSTER ready"
