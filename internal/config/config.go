@@ -26,6 +26,20 @@ type Config struct {
 	CellCapacity []store.CellCapacity
 	MaxClusters  int
 	Backup       BackupConfig
+	ObjectStore  ObjectStoreConfig
+}
+
+// ObjectStoreConfig says how the control plane provisions each object-storage cluster's bucket and
+// credentials (ADR-0009). The servers' view of the store is Cell.Storage.Object.
+type ObjectStoreConfig struct {
+	// Provisioner: "garage" (local fixture, admin API) or "azure" (ARM: one container per cluster in
+	// AzureStorageAccountID, with a container SAS).
+	Provisioner string
+	// Garage: admin API base URL and the S3 endpoint the control plane uses to empty a bucket. The
+	// admin token is read from the secret store (objectstore.GarageAdminTokenSecret).
+	AdminEndpoint, ControlEndpoint string
+	// Azure: the storage account's ARM resource id.
+	AzureStorageAccountID string
 }
 
 // BackupConfig describes the cell's backup storage and the schedules around it. Backups are off
@@ -122,6 +136,40 @@ func Load() (Config, error) {
 			t.EgressCIDRs = strings.Split(cidrs, ",")
 		}
 		c.Cell.Backup = t
+	}
+	// ADR-0009 storage backends
+	c.Cell.Storage = model.CellStorage{SSDClass: os.Getenv("BASALT_SSD_STORAGE_CLASS"), NVMeClass: os.Getenv("BASALT_NVME_STORAGE_CLASS")}
+	if ep := os.Getenv("BASALT_OBJECT_ENDPOINT"); ep != "" {
+		pu, err := url.Parse(ep)
+		if err != nil || pu.Host == "" {
+			return c, fmt.Errorf("BASALT_OBJECT_ENDPOINT must look like http://host:port or https://<account>.blob.core.windows.net")
+		}
+		port, _ := strconv.Atoi(pu.Port())
+		if port == 0 {
+			port = 443
+			if pu.Scheme == "http" {
+				port = 80
+			}
+		}
+		o := &model.ObjectStoreTarget{
+			Kind: env("BASALT_OBJECT_KIND", model.ObjectS3), Endpoint: strings.TrimSuffix(ep, "/"), Host: pu.Hostname(), Port: port,
+			Region: os.Getenv("BASALT_OBJECT_REGION"), EgressNamespace: os.Getenv("BASALT_OBJECT_EGRESS_NAMESPACE"),
+		}
+		if sel := os.Getenv("BASALT_OBJECT_EGRESS_POD_LABELS"); sel != "" {
+			o.EgressPodSelector = map[string]string{}
+			for _, kv := range strings.Split(sel, ",") {
+				k, v, _ := strings.Cut(kv, "=")
+				o.EgressPodSelector[k] = v
+			}
+		}
+		if cidrs := os.Getenv("BASALT_OBJECT_EGRESS_CIDRS"); cidrs != "" {
+			o.EgressCIDRs = strings.Split(cidrs, ",")
+		}
+		c.Cell.Storage.Object = o
+		c.ObjectStore = ObjectStoreConfig{
+			Provisioner: env("BASALT_OBJECT_PROVISIONER", "garage"), AdminEndpoint: os.Getenv("BASALT_OBJECT_ADMIN_ENDPOINT"),
+			ControlEndpoint: os.Getenv("BASALT_OBJECT_CONTROL_ENDPOINT"), AzureStorageAccountID: os.Getenv("BASALT_OBJECT_AZURE_ACCOUNT_ID"),
+		}
 	}
 	c.Backup = BackupConfig{
 		STSEndpoint: os.Getenv("BASALT_BACKUP_STS_ENDPOINT"), STSRoleARN: os.Getenv("BASALT_BACKUP_STS_ROLE_ARN"), STSRegion: env("BASALT_BACKUP_STS_REGION", "us-east-1"),

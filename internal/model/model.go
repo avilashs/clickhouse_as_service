@@ -64,6 +64,8 @@ type ClusterSpec struct {
 	// CompatibilityPin, when set, is rendered as the `compatibility` setting of the default
 	// profile so a new binary behaves like the old minor version until the upgrade is finalised.
 	CompatibilityPin string `json:"compatibilityPin,omitempty"`
+	// Storage is where the table data lives (ADR-0009): "ssd" (default), "nvme" or "object".
+	Storage StorageBackend `json:"storage,omitempty"`
 }
 
 // KeeperImageVersion is the version of the Keeper image for the spec.
@@ -121,6 +123,8 @@ type Size struct {
 	InstanceType     string `json:"instanceType,omitempty"` // dedicated: node type; the pod gets the node minus system reservation
 	MaxShards        int    `json:"maxShards,omitempty"`
 	MaxReplicas      int    `json:"maxReplicas,omitempty"`
+	// LocalNVMeGiB is the node type's local NVMe capacity (dedicated sizes; 0 = no NVMe backend).
+	LocalNVMeGiB int `json:"localNVMeGiB,omitempty"`
 }
 
 const gib = int64(1) << 30
@@ -144,7 +148,10 @@ var Sizes = map[string]Size{
 	"dt-1": {Name: "dt-1", Tier: TierDedicated, CPU: "1", MilliCPU: 1000, Memory: "2Gi", MemoryBytes: 2 * gib,
 		Replicas: 2, MaxThreads: 2, MaxConcurrent: 50, DefaultStorage: 5, MaxStorage: 20, HA: true, LocalOnly: true,
 		KeeperReplicas: 3, KeeperCPURequest: "100m", KeeperCPULimit: "500m", KeeperMemory: "256Mi",
-		InstanceType: "kind", MaxShards: 3, MaxReplicas: 3},
+		InstanceType: "kind", MaxShards: 3, MaxReplicas: 3,
+		// kind has no NVMe: the "nvme" backend there is a node-bound local-path volume, which has the
+		// same scheduling behaviour (the volume never moves) without the speed
+		LocalNVMeGiB: 20},
 	// Local-only sizes for the M5 lifecycle tests. A shared-tier size fixes the replica count, so
 	// "t-3r" is the same pod as "t-2" with a third replica (add replica), and "t-4r" is the same
 	// replica count with bigger pods (vertical scale).
@@ -163,6 +170,16 @@ var Sizes = map[string]Size{
 		Replicas: 2, MaxThreads: 14, MaxConcurrent: 300, DefaultStorage: 500, MaxStorage: 16000, HA: true,
 		KeeperReplicas: 3, KeeperCPURequest: "250m", KeeperCPULimit: "500m", KeeperMemory: "1Gi",
 		InstanceType: "m7g.4xlarge", MaxShards: 16, MaxReplicas: 5},
+	// NVMe node types (ADR-0009). m7gd.4xlarge: m7g.4xlarge with one 950 GB NVMe SSD.
+	"d-m7gd-4xl": {Name: "d-m7gd-4xl", Tier: TierDedicated, CPU: "14", MilliCPU: 14000, Memory: "56Gi", MemoryBytes: 56 * gib,
+		Replicas: 2, MaxThreads: 14, MaxConcurrent: 300, DefaultStorage: 500, MaxStorage: 16000, HA: true,
+		KeeperReplicas: 3, KeeperCPURequest: "250m", KeeperCPULimit: "500m", KeeperMemory: "1Gi",
+		InstanceType: "m7gd.4xlarge", MaxShards: 16, MaxReplicas: 5, LocalNVMeGiB: 880},
+	// Azure Standard_L8s_v3: 8 vCPU, 64 GiB, one 1.92 TB NVMe disk.
+	"d-l8s-v3": {Name: "d-l8s-v3", Tier: TierDedicated, CPU: "7", MilliCPU: 7000, Memory: "56Gi", MemoryBytes: 56 * gib,
+		Replicas: 2, MaxThreads: 7, MaxConcurrent: 200, DefaultStorage: 500, MaxStorage: 16000, HA: true,
+		KeeperReplicas: 3, KeeperCPURequest: "250m", KeeperCPULimit: "500m", KeeperMemory: "1Gi",
+		InstanceType: "Standard_L8s_v3", MaxShards: 16, MaxReplicas: 5, LocalNVMeGiB: 1780},
 	"s-8": {Name: "s-8", Tier: TierShared, CPU: "8", MilliCPU: 8000, Memory: "32Gi", MemoryBytes: 32 * gib,
 		Replicas: 2, MaxThreads: 12, MaxConcurrent: 150, DefaultStorage: 500, MaxStorage: 4000, HA: true,
 		KeeperReplicas: 3, KeeperCPURequest: "250m", KeeperCPULimit: "500m", KeeperMemory: "1Gi"},
@@ -180,6 +197,8 @@ type Cell struct {
 	Sandbox string `json:"sandbox,omitempty"`
 	// Backup is where this cell keeps backups (nil: backups are not offered).
 	Backup *BackupTarget `json:"backup,omitempty"`
+	// Storage is what the cell offers for each storage backend (ADR-0009).
+	Storage CellStorage `json:"storage"`
 }
 
 var idEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)

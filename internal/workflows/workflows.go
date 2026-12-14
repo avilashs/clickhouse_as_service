@@ -77,6 +77,9 @@ func CreateCluster(ctx workflow.Context, in Input) error {
 	var gen int64
 	err := workflow.ExecuteActivity(sctx, a.EnsureClusterSecrets, in.ClusterID).Get(ctx, nil)
 	if err == nil {
+		err = workflow.ExecuteActivity(sctx, a.EnsureObjectStore, in.ClusterID).Get(ctx, nil)
+	}
+	if err == nil {
 		err = workflow.ExecuteActivity(sctx, a.PublishDesired, PublishInput{ClusterID: in.ClusterID}).Get(ctx, &gen)
 	}
 	if err == nil {
@@ -103,6 +106,9 @@ func compensate(ctx workflow.Context, in Input, reason string) {
 		if err := workflow.ExecuteActivity(waitOpts(dctx, DeleteTimeout), a.WaitForPhase,
 			WaitInput{ClusterID: in.ClusterID, Generation: gen, Want: engine.PhaseGone}).Get(dctx, &h); err == nil {
 			released = true
+			// the servers are gone: remove the cluster's bucket, if it has one (best effort; a
+			// failure leaves the bucket for a later delete of the FAILED cluster)
+			_ = workflow.ExecuteActivity(sctx, a.DeleteObjectStore, in.ClusterID).Get(dctx, nil)
 		}
 	}
 	msg := "create failed: " + reason
@@ -130,6 +136,11 @@ func DeleteCluster(ctx workflow.Context, in Input) error {
 	if err := workflow.ExecuteActivity(waitOpts(ctx, DeleteTimeout), a.WaitForPhase,
 		WaitInput{ClusterID: in.ClusterID, Generation: gen, Want: engine.PhaseGone}).Get(ctx, &h); err != nil {
 		_ = workflow.ExecuteActivity(sctx, a.FailOperation, FailInput{in.OperationID, in.ClusterID, "delete did not complete: " + errMessage(err), false}).Get(ctx, nil)
+		return err
+	}
+	// the servers are gone, so nothing writes while the bucket is emptied
+	if err := workflow.ExecuteActivity(sctx, a.DeleteObjectStore, in.ClusterID).Get(ctx, nil); err != nil {
+		_ = workflow.ExecuteActivity(sctx, a.FailOperation, FailInput{in.OperationID, in.ClusterID, "removing the cluster's object storage failed: " + errMessage(err), true}).Get(ctx, nil)
 		return err
 	}
 	return workflow.ExecuteActivity(sctx, a.FinishDelete, FinishInput{in.OperationID, in.ClusterID}).Get(ctx, nil)

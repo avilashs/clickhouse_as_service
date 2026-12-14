@@ -70,7 +70,7 @@ func networkPolicies(n names, cell model.Cell) []engine.Object {
 			"egress": append([]any{
 				map[string]any{"to": []any{map[string]any{"podSelector": keeperPods(n)}}, "ports": tcp(keeperClientPort)},
 				map[string]any{"to": []any{map[string]any{"podSelector": serverPods(n)}}, "ports": tcp(nativeTLSPort, httpsPort, interserverPort)},
-			}, backupEgress(cell)...),
+			}, append(backupEgress(cell), objectEgress(cell)...)...),
 		}),
 		netpol(n, "keeper", map[string]any{
 			"podSelector": keeperPods(n),

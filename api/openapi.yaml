@@ -236,6 +236,16 @@ components:
         shards: {type: integer, minimum: 1, description: "Dedicated tier only (shared clusters have 1 shard)"}
         replicasPerShard: {type: integer, minimum: 1, description: "Dedicated tier only; defaults to the size's replica count. 1 means no HA."}
         version: {type: string, description: "Defaults to the LTS channel; see GET /v1/versions"}
+        storage:
+          type: string
+          enum: [ssd, nvme, object]
+          default: ssd
+          description: |
+            Where the table data lives; it cannot change later (ADR-0009).
+            ssd: one network volume per replica. nvme: the node's local NVMe, dedicated tier and sizes with
+            localNVMeGiB only, at least 2 replicas (a lost node loses its data and re-fetches it from the
+            others). object: the cell's object store (Azure Blob or S3-compatible), one private bucket per
+            cluster; storageGiB is then each replica's local volume for metadata and the read cache.
     UpdateClusterRequest:
       type: object
       additionalProperties: false
@@ -286,6 +296,7 @@ components:
         replicasPerShard: {type: integer}
         storageGiB: {type: integer}
         serverVersion: {type: string}
+        storage: {type: string, enum: [ssd, nvme, object]}
     Cluster:
       type: object
       properties:

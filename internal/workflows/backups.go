@@ -335,6 +335,9 @@ func RestoreCluster(ctx workflow.Context, in Input) error {
 		err = workflow.ExecuteActivity(sctx, a.EnsureClusterSecrets, in.ClusterID).Get(ctx, nil)
 	}
 	if err == nil {
+		err = workflow.ExecuteActivity(sctx, a.EnsureObjectStore, in.ClusterID).Get(ctx, nil)
+	}
+	if err == nil {
 		err = workflow.ExecuteActivity(sctx, a.PublishDesired, PublishInput{ClusterID: in.ClusterID}).Get(ctx, &gen)
 	}
 	if err == nil {

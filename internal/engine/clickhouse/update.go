@@ -63,6 +63,9 @@ func (e Engine) ValidateUpdate(cur, next model.ClusterSpec, cell model.Cell) []e
 	if next.Tier != cur.Tier {
 		bad("tier", "cannot be changed; migrate to the other tier with a restore")
 	}
+	if next.Backend() != cur.Backend() {
+		bad("storage", "cannot be changed in place; restore a backup into a new cluster with the other storage")
+	}
 	if next.Shards != cur.Shards {
 		bad("shards", "changing the shard count is not supported yet")
 	}

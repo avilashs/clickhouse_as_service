@@ -115,6 +115,7 @@ func (Engine) Validate(spec model.ClusterSpec, cell model.Cell) []engine.FieldEr
 	if spec.StorageGiB < 1 || spec.StorageGiB > size.MaxStorage {
 		errs = append(errs, engine.FieldError{Field: "storageGiB", Message: fmt.Sprintf("must be between 1 and %d for size %s", size.MaxStorage, size.Name)})
 	}
+	errs = append(errs, validateStorage(spec, size, cell)...)
 	if spec.ServerVersion == "" {
 		errs = append(errs, engine.FieldError{Field: "serverVersion", Message: "required"})
 	}
@@ -163,6 +164,9 @@ func (e Engine) Render(in engine.RenderInput) (engine.Desired, error) {
 	}
 
 	objs := []engine.Object{namespace(n, c), usersSecretObj(n)}
+	if c.Spec.Backend() == model.StorageObject {
+		objs = append(objs, objectSecretObj(n, in.Cell))
+	}
 	objs = append(objs, networkPolicies(n, in.Cell)...)
 	objs = append(objs, keeper(n, size, c.Spec.KeeperImageVersion()), server(n, c, size, in.Cell))
 	for s := 0; s < c.Spec.Shards; s++ {
@@ -422,6 +426,18 @@ func server(n names, c model.Cluster, size model.Size, cell model.Cell) engine.O
 	for k, v := range placement(n, c, cell) {
 		podSpec[k] = v
 	}
+	files := map[string]any{"basalt-openssl.xml": opensslXML, "basalt-access.xml": accessXML, "users.d/zz-basalt-default-user.xml": defaultUserXML}
+	if c.Spec.Backend() == model.StorageObject {
+		podSpec["containers"].([]any)[0].(map[string]any)["env"] = objectEnv(n, cell)
+		files[objectConfigFile] = objectStorageXML(n, c, cell)
+	}
+	dataClaim := map[string]any{
+		"accessModes": []any{"ReadWriteOnce"},
+		"resources":   map[string]any{"requests": map[string]any{"storage": fmt.Sprintf("%dGi", c.Spec.StorageGiB)}},
+	}
+	if sc := storageClass(c.Spec, cell); sc != "" {
+		dataClaim["storageClassName"] = sc
+	}
 
 	serviceSpec := map[string]any{"type": "ClusterIP", "ports": []any{
 		map[string]any{"name": "https", "port": httpsPort},
@@ -479,7 +495,7 @@ func server(n names, c model.Cluster, size model.Size, cell model.Cell) engine.O
 				"users":    users(),
 				"profiles": profiles(size, c.Spec.StorageGiB, c.Spec.CompatibilityPin),
 				"settings": serverSettings(n, c, size, cell),
-				"files":    map[string]any{"basalt-openssl.xml": opensslXML, "basalt-access.xml": accessXML, "users.d/zz-basalt-default-user.xml": defaultUserXML},
+				"files":    files,
 			},
 			"templates": map[string]any{
 				"podTemplates": []any{map[string]any{
@@ -489,13 +505,7 @@ func server(n names, c model.Cluster, size model.Size, cell model.Cell) engine.O
 					}},
 					"spec": podSpec,
 				}},
-				"volumeClaimTemplates": []any{map[string]any{
-					"name": "data",
-					"spec": map[string]any{
-						"accessModes": []any{"ReadWriteOnce"},
-						"resources":   map[string]any{"requests": map[string]any{"storage": fmt.Sprintf("%dGi", c.Spec.StorageGiB)}},
-					},
-				}},
+				"volumeClaimTemplates": []any{map[string]any{"name": "data", "spec": dataClaim}},
 				"serviceTemplates": []any{map[string]any{
 					"name": "client", "generateName": "clickhouse-{chi}", "metadata": serviceMeta, "spec": serviceSpec,
 				}},

@@ -206,6 +206,9 @@ type CreateClusterRequest struct {
 	Tier       string `json:"tier,omitempty"`
 	StorageGiB int    `json:"storageGiB,omitempty"`
 	Version    string `json:"version,omitempty"`
+	// Storage is where the table data lives: "ssd" (default), "nvme" (dedicated tier) or "object"
+	// (object storage with a local cache). It cannot change later (ADR-0009).
+	Storage string `json:"storage,omitempty"`
 	// dedicated tier only: shards and replicas are chosen by the tenant
 	Shards           int `json:"shards,omitempty"`
 	ReplicasPerShard int `json:"replicasPerShard,omitempty"`
@@ -259,6 +262,10 @@ func (s *Server) createCluster(w http.ResponseWriter, r *http.Request, project s
 	spec := model.ClusterSpec{
 		Version: 1, Engine: "clickhouse", Tier: model.Tier(req.Tier), Size: req.Size, Shards: req.Shards,
 		ReplicasPerShard: req.ReplicasPerShard, StorageGiB: req.StorageGiB, ServerVersion: req.Version, KeeperVersion: req.Version,
+		Storage: model.StorageBackend(req.Storage),
+	}
+	if spec.Storage == "" {
+		spec.Storage = model.StorageSSD
 	}
 	if !versionOffered(req.Version) {
 		writeJSON(w, 400, apiError{Code: "INVALID", Message: "invalid request", Fields: []engine.FieldError{{Field: "version", Message: fmt.Sprintf("not offered; see GET /v1/versions")}}})

@@ -1,0 +1,187 @@
+package clickhouse
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/avilashs/clickhouse_as_service/internal/engine"
+	"github.com/avilashs/clickhouse_as_service/internal/model"
+)
+
+// Storage backends (ADR-0009): where a cluster's table data lives.
+
+const (
+	objectSecret     = "basalt-object-store" // Kubernetes Secret with the cluster's object-store credentials
+	objectConfigFile = "basalt-object-storage.xml"
+	objectPolicy     = "object"
+	objectDisk       = "object"
+	objectCacheDisk  = "object_cache"
+
+	envObjectEndpoint   = "BASALT_OBJECT_ENDPOINT"
+	envObjectAccessKey  = "BASALT_OBJECT_ACCESS_KEY"
+	envObjectSecretKey  = "BASALT_OBJECT_SECRET_KEY"
+	envObjectConnString = "BASALT_OBJECT_CONNECTION_STRING"
+	envPodName          = "BASALT_POD_NAME"
+)
+
+func validateStorage(spec model.ClusterSpec, size model.Size, cell model.Cell) []engine.FieldError {
+	var errs []engine.FieldError
+	bad := func(msg string) { errs = append(errs, engine.FieldError{Field: "storage", Message: msg}) }
+	switch spec.Backend() {
+	case model.StorageSSD:
+	case model.StorageNVMe:
+		switch {
+		case spec.Tier != model.TierDedicated:
+			bad("local NVMe is offered on the dedicated tier only: the data stays on one node, which a shared node cannot promise")
+		case size.LocalNVMeGiB == 0:
+			bad(fmt.Sprintf("size %s has no local NVMe; choose a size with localNVMeGiB (see GET /v1/sizes)", size.Name))
+		case spec.StorageGiB > size.LocalNVMeGiB:
+			errs = append(errs, engine.FieldError{Field: "storageGiB", Message: fmt.Sprintf("at most %d GiB on the NVMe of size %s", size.LocalNVMeGiB, size.Name)})
+		}
+		if spec.ReplicasPerShard < 2 {
+			errs = append(errs, engine.FieldError{Field: "replicasPerShard", Message: "local NVMe needs at least 2 replicas per shard: a lost node loses its data, and only another replica can restore it"})
+		}
+		if cell.Storage.NVMeClass == "" {
+			bad("this cell offers no local NVMe storage")
+		}
+	case model.StorageObject:
+		o := cell.Storage.Object
+		switch {
+		case o == nil:
+			bad("this cell offers no object storage")
+		case o.Kind != model.ObjectS3 && o.Kind != model.ObjectAzure:
+			bad(fmt.Sprintf("the cell's object store has an unknown kind %q", o.Kind))
+		}
+	default:
+		bad(fmt.Sprintf("must be one of %v", model.StorageBackends))
+	}
+	return errs
+}
+
+// storageClass is the StorageClass of the replica's volume: the local NVMe class, or the network
+// SSD class (for "object" the volume holds metadata and the cache). "" leaves the cluster's default.
+func storageClass(spec model.ClusterSpec, cell model.Cell) string {
+	if spec.Backend() == model.StorageNVMe {
+		return cell.Storage.NVMeClass
+	}
+	return cell.Storage.SSDClass
+}
+
+// objectSecretObj holds the cluster's object-store credentials as secret references; the control
+// plane resolves them only when the cell agent fetches the desired state.
+func objectSecretObj(n names, cell model.Cell) engine.Object {
+	data := map[string]any{}
+	if cell.Storage.Object.Kind == model.ObjectAzure {
+		data["connection_string"] = engine.SecretRef(model.ObjectConnectionStringSecret(n.id))
+	} else {
+		data["access_key"] = engine.SecretRef(model.ObjectAccessKeySecret(n.id))
+		data["secret_key"] = engine.SecretRef(model.ObjectSecretKeySecret(n.id))
+	}
+	return engine.Object{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata":   map[string]any{"name": objectSecret, "namespace": n.ns, "labels": labels(n, "credentials")},
+		"type":       "Opaque",
+		"stringData": data,
+	}
+}
+
+// objectEnv is the server container's environment for the object disk: credentials from the Secret,
+// and an endpoint that gives every replica its own prefix in the cluster's bucket.
+func objectEnv(n names, cell model.Cell) []any {
+	o := cell.Storage.Object
+	fromSecret := func(name, key string) any {
+		return map[string]any{"name": name, "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": objectSecret, "key": key}}}
+	}
+	env := []any{map[string]any{"name": envPodName, "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.name"}}}}
+	if o.Kind == model.ObjectAzure {
+		return append(env, fromSecret(envObjectConnString, "connection_string"))
+	}
+	endpoint := strings.TrimSuffix(o.Endpoint, "/") + "/" + model.ObjectBucket(n.id) + "/$(" + envPodName + ")/"
+	return append(env,
+		map[string]any{"name": envObjectEndpoint, "value": endpoint},
+		fromSecret(envObjectAccessKey, "access_key"),
+		fromSecret(envObjectSecretKey, "secret_key"))
+}
+
+// objectStorageXML configures the object disk, a cache over it on the replica's volume, and makes
+// that the default storage policy of new MergeTree tables. No credential appears in it: the server
+// reads them from the environment.
+func objectStorageXML(n names, c model.Cluster, cell model.Cell) string {
+	o := cell.Storage.Object
+	var disk string
+	if o.Kind == model.ObjectAzure {
+		disk = fmt.Sprintf(`<type>azure_blob_storage</type>
+        <connection_string from_env="%s"/>
+        <container_name>%s</container_name>
+        <container_already_exists>true</container_already_exists>`, envObjectConnString, model.ObjectBucket(n.id))
+	} else {
+		region := o.Region
+		if region == "" {
+			region = "us-east-1"
+		}
+		disk = fmt.Sprintf(`<type>s3</type>
+        <endpoint from_env="%s"/>
+        <access_key_id from_env="%s"/>
+        <secret_access_key from_env="%s"/>
+        <region>%s</region>`, envObjectEndpoint, envObjectAccessKey, envObjectSecretKey, region)
+	}
+	cacheBytes := int64(c.Spec.StorageGiB) * gib / 2
+	return fmt.Sprintf(`<clickhouse>
+  <storage_configuration>
+    <disks>
+      <%[1]s>
+        %[2]s
+        <metadata_path>/var/lib/clickhouse/disks/%[1]s/</metadata_path>
+      </%[1]s>
+      <%[3]s>
+        <type>cache</type>
+        <disk>%[1]s</disk>
+        <path>/var/lib/clickhouse/disks/%[3]s/</path>
+        <max_size>%[4]d</max_size>
+        <cache_on_write_operations>1</cache_on_write_operations>
+      </%[3]s>
+    </disks>
+    <policies>
+      <%[5]s><volumes><main><disk>%[3]s</disk></main></volumes></%[5]s>
+    </policies>
+  </storage_configuration>
+  <merge_tree>
+    <storage_policy>%[5]s</storage_policy>
+    <!-- ADR-0009: never share parts between replicas through the object store -->
+    <allow_remote_fs_zero_copy_replication>0</allow_remote_fs_zero_copy_replication>
+  </merge_tree>
+</clickhouse>
+`, objectDisk, disk, objectCacheDisk, cacheBytes, objectPolicy)
+}
+
+// objectEgress lets server pods reach the cell's object store and nothing else outside the namespace.
+func objectEgress(cell model.Cell) []any {
+	o := cell.Storage.Object
+	if o == nil {
+		return nil
+	}
+	return egressTo(o.EgressNamespace, o.EgressPodSelector, o.EgressCIDRs, o.Port)
+}
+
+// egressTo is one NetworkPolicy egress rule to an in-cluster Service or to address ranges.
+func egressTo(namespace string, podSelector map[string]string, cidrs []string, port int) []any {
+	var to []any
+	if namespace != "" {
+		peer := fromNamespace(namespace)
+		if len(podSelector) > 0 {
+			sel := map[string]any{}
+			for k, v := range podSelector {
+				sel[k] = v
+			}
+			peer["podSelector"] = map[string]any{"matchLabels": sel}
+		}
+		to = append(to, peer)
+	}
+	for _, cidr := range cidrs {
+		to = append(to, map[string]any{"ipBlock": map[string]any{"cidr": cidr}})
+	}
+	if len(to) == 0 || port == 0 {
+		return nil
+	}
+	return []any{map[string]any{"to": to, "ports": tcp(port)}}
+}

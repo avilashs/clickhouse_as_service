@@ -13,6 +13,7 @@ import (
 	"github.com/avilashs/clickhouse_as_service/internal/engine"
 	"github.com/avilashs/clickhouse_as_service/internal/engine/clickhouse"
 	"github.com/avilashs/clickhouse_as_service/internal/model"
+	"github.com/avilashs/clickhouse_as_service/internal/objectstore"
 	"github.com/avilashs/clickhouse_as_service/internal/secrets"
 	"github.com/avilashs/clickhouse_as_service/internal/store"
 )
@@ -34,6 +35,58 @@ type Activities struct {
 	PollInterval time.Duration
 	// Backup is nil on a deployment without backup storage.
 	Backup *BackupSupport
+	// ObjectStore provisions object-storage clusters' buckets (nil: the cell offers no object storage).
+	ObjectStore objectstore.Provisioner
+}
+
+// EnsureObjectStore gives an object-storage cluster its own bucket and credentials limited to it,
+// and keeps the credentials in the secret store, where the rendered Secret refers to them (ADR-0009).
+// Other clusters need nothing.
+func (a *Activities) EnsureObjectStore(ctx context.Context, clusterID string) error {
+	c, err := a.Store.GetCluster(ctx, "", clusterID)
+	if err != nil {
+		return err
+	}
+	if c.Spec.Backend() != model.StorageObject {
+		return nil
+	}
+	if a.ObjectStore == nil {
+		return temporal.NewNonRetryableApplicationError("this deployment has no object-store provisioner", ErrTypeInvalid, nil)
+	}
+	cr, err := a.ObjectStore.Ensure(ctx, clusterID)
+	if err != nil {
+		return err
+	}
+	set := map[string]string{
+		model.ObjectAccessKeySecret(clusterID):        cr.AccessKey,
+		model.ObjectSecretKeySecret(clusterID):        cr.SecretKey,
+		model.ObjectConnectionStringSecret(clusterID): cr.ConnectionString,
+	}
+	for name, v := range set {
+		if v == "" {
+			continue
+		}
+		if _, err := a.Secrets.GetOrCreate(ctx, name, func() (string, error) { return v, nil }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteObjectStore removes an object-storage cluster's objects, bucket and credentials. It runs
+// only after the servers are gone, so nothing writes while the bucket is emptied.
+func (a *Activities) DeleteObjectStore(ctx context.Context, clusterID string) error {
+	c, err := a.Store.GetCluster(ctx, "", clusterID)
+	if err != nil {
+		return err
+	}
+	if c.Spec.Backend() != model.StorageObject {
+		return nil
+	}
+	if a.ObjectStore == nil {
+		return temporal.NewNonRetryableApplicationError("this deployment has no object-store provisioner", ErrTypeInvalid, nil)
+	}
+	return a.ObjectStore.Delete(ctx, clusterID)
 }
 
 func (a *Activities) engineFor(c model.Cluster) (engine.Engine, error) {

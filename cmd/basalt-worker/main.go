@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/avilashs/clickhouse_as_service/internal/backup"
 	"github.com/avilashs/clickhouse_as_service/internal/config"
+	"github.com/avilashs/clickhouse_as_service/internal/objectstore"
 	"github.com/avilashs/clickhouse_as_service/internal/engine"
 	"github.com/avilashs/clickhouse_as_service/internal/engine/clickhouse"
 	"github.com/avilashs/clickhouse_as_service/internal/secrets"
@@ -62,6 +64,13 @@ func run(log *slog.Logger) error {
 	defer tc.Close()
 
 	acts := &workflows.Activities{Store: st, Secrets: sec, Engines: map[string]engine.Engine{"clickhouse": clickhouse.Engine{}}}
+	if cfg.Cell.Storage.Object != nil {
+		prov, err := objectStoreProvisioner(ctx, cfg, sec)
+		if err != nil {
+			return err
+		}
+		acts.ObjectStore = prov
+	}
 	var objs backup.Objects
 	if t := cfg.Cell.Backup; t != nil {
 		bc := cfg.Backup
@@ -140,4 +149,28 @@ func healthSync(ctx context.Context, log *slog.Logger, st *store.Store, engines 
 			log.Warn("health sync", "err", err)
 		}
 	}
+}
+
+// objectStoreProvisioner builds what creates and deletes object-storage clusters' buckets (ADR-0009).
+func objectStoreProvisioner(ctx context.Context, cfg config.Config, sec secrets.Store) (objectstore.Provisioner, error) {
+	oc := cfg.ObjectStore
+	switch oc.Provisioner {
+	case "garage":
+		tok, err := sec.Get(ctx, objectstore.GarageAdminTokenSecret)
+		if err != nil {
+			return nil, fmt.Errorf("garage admin token (secret %s): %w", objectstore.GarageAdminTokenSecret, err)
+		}
+		if oc.AdminEndpoint == "" || oc.ControlEndpoint == "" {
+			return nil, fmt.Errorf("BASALT_OBJECT_ADMIN_ENDPOINT and BASALT_OBJECT_CONTROL_ENDPOINT are required for the garage provisioner")
+		}
+		return objectstore.Garage{AdminEndpoint: oc.AdminEndpoint, AdminToken: tok, S3Endpoint: oc.ControlEndpoint}, nil
+	case "azure":
+		if oc.AzureStorageAccountID == "" {
+			return nil, fmt.Errorf("BASALT_OBJECT_AZURE_ACCOUNT_ID is required for the azure provisioner")
+		}
+		// ARM authentication comes from the environment (a managed identity's token in a real
+		// deployment; the sandbox's network proxy here). Token stays nil.
+		return objectstore.Azure{StorageAccountID: oc.AzureStorageAccountID}, nil
+	}
+	return nil, fmt.Errorf("unknown BASALT_OBJECT_PROVISIONER %q", oc.Provisioner)
 }

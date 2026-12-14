@@ -106,10 +106,10 @@ type CellCapacity struct {
 func (s *Store) EnsureCell(ctx context.Context, c model.Cell, maxClusters int, agentTokenSHA256 string, caps []CellCapacity) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO cells (id, region, state, profile, domain, max_clusters, agent_token_sha256, sandbox_runtime, backup_target)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-			ON CONFLICT (id) DO UPDATE SET region=$2, profile=$4, domain=$5, max_clusters=$6, agent_token_sha256=$7, sandbox_runtime=$8, backup_target=$9`,
-			c.ID, c.Region, c.State, c.Profile, c.Domain, maxClusters, agentTokenSHA256, c.Sandbox, backupJSON(c.Backup))
+			INSERT INTO cells (id, region, state, profile, domain, max_clusters, agent_token_sha256, sandbox_runtime, backup_target, storage)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			ON CONFLICT (id) DO UPDATE SET region=$2, profile=$4, domain=$5, max_clusters=$6, agent_token_sha256=$7, sandbox_runtime=$8, backup_target=$9, storage=$10`,
+			c.ID, c.Region, c.State, c.Profile, c.Domain, maxClusters, agentTokenSHA256, c.Sandbox, backupJSON(c.Backup), mustJSON(c.Storage))
 		if err != nil {
 			return err
 		}
@@ -128,15 +128,18 @@ func (s *Store) EnsureCell(ctx context.Context, c model.Cell, maxClusters int, a
 func (s *Store) GetCell(ctx context.Context, id string) (model.Cell, string, error) {
 	var c model.Cell
 	var tokenHash string
-	var bt []byte
-	err := s.pool.QueryRow(ctx, `SELECT id, region, state, profile, domain, ca_pem, agent_token_sha256, sandbox_runtime, backup_target FROM cells WHERE id=$1`, id).
-		Scan(&c.ID, &c.Region, &c.State, &c.Profile, &c.Domain, &c.CAPEM, &tokenHash, &c.Sandbox, &bt)
+	var bt, st []byte
+	err := s.pool.QueryRow(ctx, `SELECT id, region, state, profile, domain, ca_pem, agent_token_sha256, sandbox_runtime, backup_target, storage FROM cells WHERE id=$1`, id).
+		Scan(&c.ID, &c.Region, &c.State, &c.Profile, &c.Domain, &c.CAPEM, &tokenHash, &c.Sandbox, &bt, &st)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, "", ErrNotFound
 	}
 	if err == nil && len(bt) > 0 && string(bt) != "null" {
 		c.Backup = &model.BackupTarget{}
 		err = json.Unmarshal(bt, c.Backup)
+	}
+	if err == nil && len(st) > 0 {
+		err = json.Unmarshal(st, &c.Storage)
 	}
 	return c, tokenHash, err
 }
