@@ -154,3 +154,20 @@ starting while the nodes booted, and was started again. A kube-router pod failed
 was recreated. The gateway and operator restarts failed on etcd timeouts and were retried. hack/dev-up.sh now
 also creates the second tenant (`rival`) that test/attack/run.sh needs; run.sh now exits with the test
 result, not with the exit code of its last `grep`.
+
+## Garage regression after the AWS provisioner change (2026-12-15)
+
+The AWS change touched code the Garage path shares (bucket naming, the credential steps of the create
+workflow). Rerun on the local cell with the rebuilt control plane:
+
+```
+obj3 cuk25wfe5cuj: ACTIVE; 1,000,000 rows, replica 1 has them, parts on object_cache
+  chi-cuk25wfe5cuj-default-0-0-0/   12 objects   4009391 bytes
+  chi-cuk25wfe5cuj-default-0-1-0/   12 objects   4009391 bytes
+  key of cuk25wfe5cuj on basalt-backups and on basalt-cs6ygd7ouuo4: list and put refused (AccessDenied), and the reverse
+DELETE -> NOT_FOUND; bucket, key and stored credentials gone
+```
+
+hack/vm-recover.sh now retries the gateway and operator restarts, recreates kube-router pods stuck in
+back-off, and starts Temporal last, checking it is still up 20 seconds later (twice now, Temporal passed its
+health check during node boot and then exited). Checked on a half-recovered stack, not yet from a cold start.
