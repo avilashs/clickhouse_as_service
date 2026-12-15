@@ -170,6 +170,22 @@ paths:
         "202": {description: Started, content: {application/json: {schema: {type: object, properties: {verificationId: {type: string}, backupId: {type: string}}}}}}
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
+  /v1/projects/{project}/clusters/{cluster}/rotateStorageCredentials:
+    parameters: [{$ref: "#/components/parameters/project"}, {$ref: "#/components/parameters/cluster"}]
+    post:
+      summary: Replace an object-storage cluster's store credentials now
+      description: |
+        Issues new credentials for the cluster's bucket, restarts the replicas one at a time onto
+        them, and revokes the old ones once every replica runs and the cluster is healthy (ADR-0009).
+        If the restart does not converge, the cluster goes back to its old credentials, which were
+        never revoked. The platform also rotates on a schedule (default every 30 days). A cluster
+        with one replica is unavailable while its server restarts. On Azure a replaced SAS cannot be
+        revoked; it expires after three rotation intervals.
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "202": {$ref: "#/components/responses/Accepted"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "Not an object-storage cluster, or another operation is running", content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /v1/projects/{project}/clusters/{cluster}/backups/{backup}/verifications:
     parameters: [{$ref: "#/components/parameters/project"}, {$ref: "#/components/parameters/cluster"}, {name: backup, in: path, required: true, schema: {type: string}}]
     get:
@@ -307,6 +323,7 @@ components:
         state: {type: string, enum: [CREATING, ACTIVE, UPDATING, DEGRADED, FAILED, DELETING, DELETED]}
         stateReason: {type: string}
         spec: {$ref: "#/components/schemas/ClusterSpec"}
+        storageCredentialsRotatedAt: {type: string, format: date-time, description: "Object storage only: when the current store credentials were issued; absent until the first rotation"}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
         endpoint:
@@ -322,7 +339,7 @@ components:
         id: {type: string}
         projectId: {type: string}
         clusterId: {type: string}
-        kind: {type: string, enum: [CREATE_CLUSTER, DELETE_CLUSTER]}
+        kind: {type: string, enum: [CREATE_CLUSTER, DELETE_CLUSTER, UPDATE_CLUSTER, BACKUP_CLUSTER, RESTORE_CLUSTER, ROTATE_STORAGE_CREDENTIALS]}
         state: {type: string, enum: [PENDING, RUNNING, SUCCEEDED, FAILED]}
         error: {type: string}
         createdAt: {type: string, format: date-time}

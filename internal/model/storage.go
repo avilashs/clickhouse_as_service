@@ -1,5 +1,7 @@
 package model
 
+import "fmt"
+
 // StorageBackend is where a cluster keeps its table data (ADR-0009). It is chosen at creation and
 // never changes in place.
 type StorageBackend string
@@ -80,15 +82,24 @@ func (t ObjectStoreTarget) Bucket(clusterID string) string {
 	return ObjectBucketName(t.BucketPrefix, clusterID)
 }
 
-// Object-store secret names in the control plane's secret store.
-func ObjectAccessKeySecret(clusterID string) string {
-	return "clusters/" + clusterID + "/object/access-key"
-}
-func ObjectSecretKeySecret(clusterID string) string {
-	return "clusters/" + clusterID + "/object/secret-key"
+// ObjectSecretNames are where one generation of a cluster's object-store credentials is kept in
+// the control plane's secret store: a key pair (S3) or a connection string (Azure: endpoint and
+// container SAS).
+type ObjectSecretNames struct {
+	AccessKey, SecretKey, ConnectionString string
 }
 
-// ObjectConnectionStringSecret holds an Azure connection string (endpoint and container SAS).
-func ObjectConnectionStringSecret(clusterID string) string {
-	return "clusters/" + clusterID + "/object/connection-string"
+// All lists the three names.
+func (n ObjectSecretNames) All() []string {
+	return []string{n.AccessKey, n.SecretKey, n.ConnectionString}
+}
+
+// ObjectSecrets names generation gen of a cluster's credentials. Generation 0 is what the cluster
+// was created with and keeps the names it always had; each rotation adds one (ADR-0009).
+func ObjectSecrets(clusterID string, gen int64) ObjectSecretNames {
+	dir := "clusters/" + clusterID + "/object/"
+	if gen > 0 {
+		dir += fmt.Sprintf("g%d/", gen)
+	}
+	return ObjectSecretNames{AccessKey: dir + "access-key", SecretKey: dir + "secret-key", ConnectionString: dir + "connection-string"}
 }

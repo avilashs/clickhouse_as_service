@@ -331,12 +331,12 @@ func (s *Store) PendingOperations(ctx context.Context, olderThan time.Duration) 
 	return out, nil
 }
 
-const clusterCols = `c.id, c.project_id, c.cell_id, c.name, c.state, c.state_reason, s.spec, c.created_at, c.updated_at`
+const clusterCols = `c.id, c.project_id, c.cell_id, c.name, c.state, c.state_reason, s.spec, c.object_key_generation, c.object_key_rotated_at, c.created_at, c.updated_at`
 
 func scanCluster(row pgx.Row) (model.Cluster, error) {
 	var c model.Cluster
 	var spec []byte
-	if err := row.Scan(&c.ID, &c.ProjectID, &c.CellID, &c.Name, &c.State, &c.StateReason, &spec, &c.CreatedAt, &c.UpdatedAt); err != nil {
+	if err := row.Scan(&c.ID, &c.ProjectID, &c.CellID, &c.Name, &c.State, &c.StateReason, &spec, &c.ObjectKeyGeneration, &c.ObjectKeyRotatedAt, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return c, ErrNotFound
 		}
@@ -410,6 +410,14 @@ func (s *Store) SetServingHealth(ctx context.Context, id string, st model.Cluste
 // MarkClusterActive records that the desired spec has been reached.
 func (s *Store) MarkClusterActive(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE clusters SET state='ACTIVE', state_reason='', current_spec_version=desired_spec_version, updated_at=now() WHERE id=$1 AND deleted_at IS NULL`, id)
+	return err
+}
+
+// SetObjectKeyGeneration selects which generation of the store credentials the cluster's desired
+// state refers to (ADR-0009). rotatedAt is set when a rotation completes, nil otherwise.
+func (s *Store) SetObjectKeyGeneration(ctx context.Context, id string, gen int64, rotatedAt *time.Time) error {
+	_, err := s.pool.Exec(ctx, `UPDATE clusters SET object_key_generation=$2, object_key_rotated_at=COALESCE($3, object_key_rotated_at), updated_at=now()
+		WHERE id=$1 AND deleted_at IS NULL`, id, gen, rotatedAt)
 	return err
 }
 

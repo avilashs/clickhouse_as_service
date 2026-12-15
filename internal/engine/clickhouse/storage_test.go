@@ -260,3 +260,47 @@ func TestRenderAWSObjectStorage(t *testing.T) {
 		t.Error("egress to the S3 ranges on 443 missing")
 	}
 }
+
+// Each credential generation renders its own Secret, and the servers refer to it by name, so a
+// rotation changes the pod template. Generation 0 keeps the original name (no restart on upgrade).
+func TestRenderObjectKeyGenerations(t *testing.T) {
+	in := testInput()
+	in.Cell = s3Cell()
+	in.Cluster.Spec.Storage = model.StorageObject
+	render := func(gen int64) (map[string]any, string) {
+		in.Cluster.ObjectKeyGeneration = gen
+		d, err := Engine{}.Render(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sec map[string]any
+		for _, o := range d.Objects {
+			if o["kind"] == "Secret" {
+				if md := o["metadata"].(map[string]any); md["labels"].(map[string]any)[engine.LabelObjectKeyGeneration] != nil {
+					sec = o
+				}
+			}
+		}
+		chi, _ := json.Marshal(objectOf(d, "ClickHouseInstallation", ""))
+		return sec, string(chi)
+	}
+	s0, chi0 := render(0)
+	if s0["metadata"].(map[string]any)["name"] != objectSecret || !strings.Contains(chi0, `"name":"`+objectSecret+`"`) {
+		t.Errorf("generation 0 must keep the original Secret name")
+	}
+	s2, chi2 := render(2)
+	md := s2["metadata"].(map[string]any)
+	if md["name"] != objectSecret+"-g2" || md["labels"].(map[string]any)[engine.LabelObjectKeyGeneration] != "2" {
+		t.Errorf("generation 2 Secret %v", md)
+	}
+	sd := s2["stringData"].(map[string]any)
+	if sd["access_key"] != "{{secret:clusters/"+in.Cluster.ID+"/object/g2/access-key}}" {
+		t.Errorf("generation 2 refers to %v", sd["access_key"])
+	}
+	if !strings.Contains(chi2, `"name":"`+objectSecret+`-g2"`) || strings.Contains(chi2, `"name":"`+objectSecret+`"`) {
+		t.Error("the servers must read the generation-2 Secret and only it")
+	}
+	if chi0 == chi2 {
+		t.Error("a rotation must change the pod template")
+	}
+}

@@ -167,6 +167,8 @@ func WorkflowFor(kind model.OperationKind) (any, error) {
 		return BackupCluster, nil
 	case model.OpRestoreCluster:
 		return RestoreCluster, nil
+	case model.OpRotateStorageCredentials:
+		return RotateStorageCredentials, nil
 	}
 	return nil, fmt.Errorf("no workflow for %s", kind)
 }

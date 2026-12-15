@@ -45,6 +45,10 @@ type ObjectStoreConfig struct {
 	// chain. Users are created under AWSIAMPath, with AWSPermissionsBoundary when set.
 	// AWSAPIEndpoint replaces the AWS endpoints (tests against an emulator only).
 	AWSIAMPath, AWSPermissionsBoundary, AWSAPIEndpoint string
+	// KeyRotationInterval: each object cluster's store credentials are replaced when older than
+	// this (0: never). Azure SAS tokens are issued for three intervals, since a replaced SAS cannot
+	// be revoked and stays valid until it expires.
+	KeyRotationInterval time.Duration
 }
 
 // BackupConfig describes the cell's backup storage and the schedules around it. Backups are off
@@ -200,7 +204,11 @@ func Load() (Config, error) {
 			Provisioner: provisioner, AdminEndpoint: os.Getenv("BASALT_OBJECT_ADMIN_ENDPOINT"),
 			ControlEndpoint: os.Getenv("BASALT_OBJECT_CONTROL_ENDPOINT"), AzureStorageAccountID: os.Getenv("BASALT_OBJECT_AZURE_ACCOUNT_ID"),
 			AWSIAMPath: env("BASALT_OBJECT_AWS_IAM_PATH", "/basalt/"), AWSPermissionsBoundary: os.Getenv("BASALT_OBJECT_AWS_PERMISSIONS_BOUNDARY"),
-			AWSAPIEndpoint: os.Getenv("BASALT_OBJECT_AWS_API_ENDPOINT"),
+			AWSAPIEndpoint:      os.Getenv("BASALT_OBJECT_AWS_API_ENDPOINT"),
+			KeyRotationInterval: envDuration("BASALT_OBJECT_KEY_ROTATION_INTERVAL", 30*24*time.Hour),
+		}
+		if c.ObjectStore.KeyRotationInterval < 0 || (c.ObjectStore.KeyRotationInterval > 0 && c.ObjectStore.KeyRotationInterval < time.Hour) {
+			return c, fmt.Errorf("BASALT_OBJECT_KEY_ROTATION_INTERVAL must be 0 (off) or at least 1h")
 		}
 		if p := c.ObjectStore.AWSIAMPath; !strings.HasPrefix(p, "/") || !strings.HasSuffix(p, "/") {
 			return c, fmt.Errorf("BASALT_OBJECT_AWS_IAM_PATH must start and end with /")

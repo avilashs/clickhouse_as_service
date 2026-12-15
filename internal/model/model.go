@@ -38,6 +38,8 @@ const (
 	OpCreateCluster OperationKind = "CREATE_CLUSTER"
 	OpDeleteCluster OperationKind = "DELETE_CLUSTER"
 	OpUpdateCluster OperationKind = "UPDATE_CLUSTER"
+	// OpRotateStorageCredentials replaces an object cluster's store credentials (ADR-0009).
+	OpRotateStorageCredentials OperationKind = "ROTATE_STORAGE_CREDENTIALS"
 )
 
 // Tier is shared or dedicated (design §7).
@@ -85,8 +87,12 @@ type Cluster struct {
 	State       ClusterState `json:"state"`
 	StateReason string       `json:"stateReason,omitempty"`
 	Spec        ClusterSpec  `json:"spec"`
-	CreatedAt   time.Time    `json:"createdAt"`
-	UpdatedAt   time.Time    `json:"updatedAt"`
+	// ObjectKeyGeneration counts rotations of an object cluster's store credentials (0: the ones
+	// it was created with); ObjectKeyRotatedAt is when the current ones were issued (ADR-0009).
+	ObjectKeyGeneration int64      `json:"-"`
+	ObjectKeyRotatedAt  *time.Time `json:"storageCredentialsRotatedAt,omitempty"`
+	CreatedAt           time.Time  `json:"createdAt"`
+	UpdatedAt           time.Time  `json:"updatedAt"`
 }
 
 // Operation is an asynchronous mutation returned by every mutating API call.

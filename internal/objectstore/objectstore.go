@@ -34,6 +34,11 @@ type Provisioner interface {
 	Ensure(ctx context.Context, clusterID string) (Credentials, error)
 	// Delete removes every object, the bucket and the credentials. A cluster with none is no error.
 	Delete(ctx context.Context, clusterID string) error
+	// Rotate issues new credentials for the cluster's bucket while current keeps working. It first
+	// removes any other credentials the bucket has (left by a rotation that never finished), so a
+	// retry never piles up keys. Revoke ends old credentials once nothing uses them.
+	Rotate(ctx context.Context, clusterID string, current Credentials) (Credentials, error)
+	Revoke(ctx context.Context, clusterID string, old Credentials) error
 }
 
 // GarageAdminTokenSecret is the secret-store name of the Garage admin token (local fixture).
@@ -105,7 +110,10 @@ func (g Garage) call(ctx context.Context, method, path string, body, out any) (i
 }
 
 type garageBucket struct {
-	ID string `json:"id"`
+	ID   string `json:"id"`
+	Keys []struct {
+		AccessKeyID string `json:"accessKeyId"`
+	} `json:"keys"`
 }
 
 type garageKey struct {
@@ -172,13 +180,25 @@ func (g Garage) Delete(ctx context.Context, clusterID string) error {
 	if err != nil {
 		return err
 	}
-	k, keyOK, err := g.key(ctx, clusterID)
-	if err != nil {
+	// every key the bucket grants: the cluster's current one, and any left by an unfinished rotation
+	keys := map[string]bool{}
+	for _, k := range b.Keys {
+		keys[k.AccessKeyID] = true
+	}
+	if k, ok, err := g.key(ctx, clusterID); err != nil {
 		return err
+	} else if ok {
+		keys[k.AccessKeyID] = true // created, but its bucket grant may not have been
 	}
 	if bucketOK {
-		if !keyOK {
-			return fmt.Errorf("bucket %s exists without its key; empty it by hand", BucketName(g.BucketPrefix, clusterID))
+		var k garageKey
+		for id := range keys {
+			if _, err := g.call(ctx, http.MethodGet, "/v2/GetKeyInfo?showSecretKey=true&id="+url.QueryEscape(id), nil, &k); err == nil && k.SecretAccessKey != "" {
+				break
+			}
+		}
+		if k.SecretAccessKey == "" {
+			return fmt.Errorf("bucket %s exists without a key that can empty it; empty it by hand", BucketName(g.BucketPrefix, clusterID))
 		}
 		if err := EmptyBucket(ctx, g.S3Endpoint, g.S3Secure, k.AccessKeyID, k.SecretAccessKey, BucketName(g.BucketPrefix, clusterID)); err != nil {
 			return err
@@ -187,12 +207,60 @@ func (g Garage) Delete(ctx context.Context, clusterID string) error {
 			return err
 		}
 	}
-	if keyOK {
-		if _, err := g.call(ctx, http.MethodPost, "/v2/DeleteKey?id="+url.QueryEscape(k.AccessKeyID), nil, nil); err != nil {
+	for id := range keys {
+		if err := g.deleteKey(ctx, id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (g Garage) deleteKey(ctx context.Context, id string) error {
+	st, err := g.call(ctx, http.MethodPost, "/v2/DeleteKey?id="+url.QueryEscape(id), nil, nil)
+	if st == http.StatusNotFound || st == http.StatusBadRequest {
+		return nil // already gone
+	}
+	return err
+}
+
+// Rotate creates a second key on the bucket. Rotated keys are named basalt-<cluster>-r<time>.
+func (g Garage) Rotate(ctx context.Context, clusterID string, current Credentials) (Credentials, error) {
+	b, ok, err := g.bucket(ctx, clusterID)
+	if err != nil {
+		return Credentials{}, err
+	}
+	if !ok {
+		return Credentials{}, Permanent(fmt.Errorf("cluster %s has no bucket to rotate credentials for", clusterID))
+	}
+	for _, k := range b.Keys {
+		if k.AccessKeyID != current.AccessKey {
+			if err := g.deleteKey(ctx, k.AccessKeyID); err != nil {
+				return Credentials{}, err
+			}
+		}
+	}
+	var k garageKey
+	name := fmt.Sprintf("%s-r%d", keyName(clusterID), time.Now().UnixNano())
+	if _, err := g.call(ctx, http.MethodPost, "/v2/CreateKey", map[string]any{"name": name}, &k); err != nil {
+		return Credentials{}, err
+	}
+	if _, err := g.call(ctx, http.MethodPost, "/v2/AllowBucketKey", map[string]any{
+		"bucketId": b.ID, "accessKeyId": k.AccessKeyID,
+		"permissions": map[string]bool{"read": true, "write": true, "owner": false},
+	}, nil); err != nil {
+		return Credentials{}, err
+	}
+	if k.AccessKeyID == "" || k.SecretAccessKey == "" {
+		return Credentials{}, fmt.Errorf("garage returned no key for cluster %s", clusterID)
+	}
+	return Credentials{AccessKey: k.AccessKeyID, SecretKey: k.SecretAccessKey}, nil
+}
+
+func (g Garage) Revoke(ctx context.Context, _ string, old Credentials) error {
+	if old.AccessKey == "" {
+		return nil
+	}
+	return g.deleteKey(ctx, old.AccessKey)
 }
 
 // EmptyBucket removes every object of a bucket and checks that none is left.
@@ -297,6 +365,21 @@ func (a Azure) Ensure(ctx context.Context, clusterID string) (Credentials, error
 		map[string]any{"properties": map[string]any{"publicAccess": "None"}}, nil); err != nil {
 		return Credentials{}, err
 	}
+	return a.sas(ctx, container)
+}
+
+// Rotate issues a new SAS for the container.
+func (a Azure) Rotate(ctx context.Context, clusterID string, _ Credentials) (Credentials, error) {
+	return a.sas(ctx, BucketName(a.BucketPrefix, clusterID))
+}
+
+// Revoke cannot end a service SAS: one that is not tied to a stored access policy stays valid
+// until it expires, unless the account key that signed it is rotated, which would end every
+// cluster's SAS. SASLifetime therefore bounds how long a replaced SAS keeps working; set it to a
+// small multiple of the rotation interval (ADR-0009).
+func (a Azure) Revoke(context.Context, string, Credentials) error { return nil }
+
+func (a Azure) sas(ctx context.Context, container string) (Credentials, error) {
 	now := time.Now
 	if a.Now != nil {
 		now = a.Now

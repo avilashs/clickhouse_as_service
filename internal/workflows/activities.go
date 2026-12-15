@@ -76,14 +76,6 @@ func (a *Activities) DeleteObjectStore(ctx context.Context, clusterID string) er
 	return err
 }
 
-// objectCredentialsStored reports whether the cluster's credentials are all in the secret store:
-// the key pair (S3) or the connection string (Azure).
-func objectCredentialsStored(ctx context.Context, sec secrets.Store, clusterID string) bool {
-	has := func(name string) bool { v, err := sec.Get(ctx, name); return err == nil && v != "" }
-	return (has(model.ObjectAccessKeySecret(clusterID)) && has(model.ObjectSecretKeySecret(clusterID))) ||
-		has(model.ObjectConnectionStringSecret(clusterID))
-}
-
 func (a *Activities) engineFor(c model.Cluster) (engine.Engine, error) {
 	e, ok := a.Engines[c.Spec.Engine]
 	if !ok {
@@ -402,40 +394,4 @@ func (a *Activities) FailUpdate(ctx context.Context, in FailUpdateInput) error {
 	}
 	_ = a.Store.Audit(ctx, "workflow", "operation.failed", in.ClusterID, in.OperationID, map[string]any{"error": in.Message})
 	return a.Store.SetOperationState(ctx, in.OperationID, model.OpFailed, truncate(in.Message, 1000))
-}
-
-// provisionObjectCredentials runs the provisioner unless the cluster's credentials are already
-// stored, and stores what it returns.
-func provisionObjectCredentials(ctx context.Context, sec secrets.Store, p objectstore.Provisioner, clusterID string) error {
-	// A previous attempt that stored a complete set of credentials finished: Ensure returns only
-	// after the bucket and the credentials are in place. AWS shows a key's secret only when the
-	// key is created, so Ensure makes a new key each time it runs; it must not run again once one
-	// is stored, and a partial set (a crash between the two writes) is cleared first.
-	if objectCredentialsStored(ctx, sec, clusterID) {
-		return nil
-	}
-	if err := sec.DeletePrefix(ctx, "clusters/"+clusterID+"/object/"); err != nil {
-		return err
-	}
-	cr, err := p.Ensure(ctx, clusterID)
-	if objectstore.IsPermanent(err) {
-		return temporal.NewNonRetryableApplicationError(err.Error(), ErrTypeInvalid, err)
-	}
-	if err != nil {
-		return err
-	}
-	set := map[string]string{
-		model.ObjectAccessKeySecret(clusterID):        cr.AccessKey,
-		model.ObjectSecretKeySecret(clusterID):        cr.SecretKey,
-		model.ObjectConnectionStringSecret(clusterID): cr.ConnectionString,
-	}
-	for name, v := range set {
-		if v == "" {
-			continue
-		}
-		if _, err := sec.GetOrCreate(ctx, name, func() (string, error) { return v, nil }); err != nil {
-			return err
-		}
-	}
-	return nil
 }

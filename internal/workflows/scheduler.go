@@ -20,10 +20,13 @@ type Schedule struct {
 	FullEvery      int           // every Nth scheduled backup is a full one; the others are incremental
 	Retention      time.Duration
 	VerifyInterval time.Duration // a restore verification per cluster this often (0: none)
-	Tick           time.Duration // how often the scheduler looks (default 30 s)
+	// RotationInterval: object clusters' store credentials are replaced when older than this (0: never)
+	RotationInterval time.Duration
+	Tick             time.Duration // how often the scheduler looks (default 30 s)
 }
 
-// RunScheduler starts scheduled backups and restore verifications, and expires old backups. It
+// RunScheduler starts scheduled backups, restore verifications and storage credential rotations,
+// and expires old backups. It
 // holds no state of its own: every decision is made from the backups table, so a restarted worker
 // carries on, and a second worker would at worst find the one-operation-per-cluster lock taken.
 func RunScheduler(ctx context.Context, log *slog.Logger, st *store.Store, tc client.Client, objs backup.Objects, sc Schedule) {
@@ -47,6 +50,11 @@ func RunScheduler(ctx context.Context, log *slog.Logger, st *store.Store, tc cli
 		if sc.VerifyInterval > 0 {
 			if err := scheduleVerifications(ctx, log, st, tc, sc); err != nil {
 				log.Warn("verification scheduler", "err", err)
+			}
+		}
+		if sc.RotationInterval > 0 {
+			if err := scheduleRotations(ctx, log, st, tc, sc.RotationInterval); err != nil {
+				log.Warn("credential rotation scheduler", "err", err)
 			}
 		}
 		if objs != nil {

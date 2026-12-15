@@ -69,17 +69,31 @@ func storageClass(spec model.ClusterSpec, cell model.Cell) string {
 
 // objectSecretObj holds the cluster's object-store credentials as secret references; the control
 // plane resolves them only when the cell agent fetches the desired state.
-func objectSecretObj(n names, cell model.Cell) engine.Object {
-	data := map[string]any{}
-	if cell.Storage.Object.Kind == model.ObjectAzure {
-		data["connection_string"] = engine.SecretRef(model.ObjectConnectionStringSecret(n.id))
-	} else {
-		data["access_key"] = engine.SecretRef(model.ObjectAccessKeySecret(n.id))
-		data["secret_key"] = engine.SecretRef(model.ObjectSecretKeySecret(n.id))
+// objectSecretName is the Kubernetes Secret of one credential generation. Each rotation renders a
+// new name, so the server pod template changes (the operator restarts the replicas one at a time)
+// and a pod can only ever start with the new credentials: until that Secret exists, it waits.
+// Generation 0 keeps the name it always had, so clusters created before rotation do not restart.
+func objectSecretName(gen int64) string {
+	if gen == 0 {
+		return objectSecret
 	}
+	return fmt.Sprintf("%s-g%d", objectSecret, gen)
+}
+
+func objectSecretObj(n names, cell model.Cell, gen int64) engine.Object {
+	data := map[string]any{}
+	names := model.ObjectSecrets(n.id, gen)
+	if cell.Storage.Object.Kind == model.ObjectAzure {
+		data["connection_string"] = engine.SecretRef(names.ConnectionString)
+	} else {
+		data["access_key"] = engine.SecretRef(names.AccessKey)
+		data["secret_key"] = engine.SecretRef(names.SecretKey)
+	}
+	l := labels(n, "credentials")
+	l[engine.LabelObjectKeyGeneration] = fmt.Sprint(gen)
 	return engine.Object{
 		"apiVersion": "v1", "kind": "Secret",
-		"metadata":   map[string]any{"name": objectSecret, "namespace": n.ns, "labels": labels(n, "credentials")},
+		"metadata":   map[string]any{"name": objectSecretName(gen), "namespace": n.ns, "labels": l},
 		"type":       "Opaque",
 		"stringData": data,
 	}
@@ -87,10 +101,10 @@ func objectSecretObj(n names, cell model.Cell) engine.Object {
 
 // objectEnv is the server container's environment for the object disk: credentials from the Secret,
 // and an endpoint that gives every replica its own prefix in the cluster's bucket.
-func objectEnv(n names, cell model.Cell) []any {
+func objectEnv(n names, cell model.Cell, gen int64) []any {
 	o := cell.Storage.Object
 	fromSecret := func(name, key string) any {
-		return map[string]any{"name": name, "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": objectSecret, "key": key}}}
+		return map[string]any{"name": name, "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": objectSecretName(gen), "key": key}}}
 	}
 	env := []any{map[string]any{"name": envPodName, "valueFrom": map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.name"}}}}
 	if o.Kind == model.ObjectAzure {

@@ -30,10 +30,20 @@ func main() {
 	ids := os.Args[1:]
 	failed := false
 	for _, id := range ids {
-		ak, err := st.Get(ctx, model.ObjectAccessKeySecret(id))
-		check(err)
-		sk, err := st.Get(ctx, model.ObjectSecretKeySecret(id))
-		check(err)
+		// the newest generation of the cluster's credentials (each rotation adds one)
+		var ak, sk string
+		for gen := int64(0); gen < 1000; gen++ {
+			n := model.ObjectSecrets(id, gen)
+			a, aerr := st.Get(ctx, n.AccessKey)
+			s, serr := st.Get(ctx, n.SecretKey)
+			if aerr == nil && serr == nil {
+				ak, sk = a, s
+				fmt.Printf("%s: credentials generation %d (%s)\n", id, gen, ak)
+			}
+		}
+		if ak == "" {
+			check(fmt.Errorf("no stored credentials for %s", id))
+		}
 		c, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(ak, sk, ""), Region: "us-east-1"})
 		check(err)
 		prefixes := map[string][2]int64{}

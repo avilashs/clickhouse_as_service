@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"sort"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -76,5 +78,40 @@ func TestKindNodePoolsClaimSpreadAndRelease(t *testing.T) {
 		if n.Labels[labelPool] != poolFree || n.Labels[labelDedicatedCluster] != "" || len(n.Spec.Taints) != 1 || n.Spec.Taints[0].Value != poolFree {
 			t.Fatalf("node %s not returned to the free pool: %v %v", n.Name, n.Labels, n.Spec.Taints)
 		}
+	}
+}
+
+func credSecret(ns, name, cluster, gen string) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns,
+		Labels: map[string]string{engine.LabelObjectKeyGeneration: gen, labelCluster: cluster}}}
+}
+
+func TestPruneObjectKeySecrets(t *testing.T) {
+	ns := "ch-c1"
+	kc := fake.NewSimpleClientset(
+		credSecret(ns, "basalt-object-store", "c1", "0"),
+		credSecret(ns, "basalt-object-store-g1", "c1", "1"),
+		credSecret(ns, "basalt-object-store-g2", "c1", "2"),
+		credSecret(ns, "basalt-object-store-g3", "c1", "3"),
+		credSecret(ns, "someone-elses", "c9", "0"), // another cluster's label: never touched
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "basalt-tls", Namespace: ns, Labels: map[string]string{labelCluster: "c1"}}},
+	)
+	d := engine.Desired{ClusterID: "c1", Namespace: ns, Objects: []engine.Object{
+		{"kind": "Namespace"},
+		{"kind": "Secret", "metadata": map[string]any{"name": "basalt-object-store-g3", "namespace": ns,
+			"labels": map[string]any{engine.LabelObjectKeyGeneration: "3", labelCluster: "c1"}}},
+	}}
+	if err := pruneObjectKeySecrets(context.Background(), kc, "c1", d); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := kc.CoreV1().Secrets(ns).List(context.Background(), metav1.ListOptions{})
+	var left []string
+	for _, s := range list.Items {
+		left = append(left, s.Name)
+	}
+	sort.Strings(left)
+	want := "basalt-object-store-g2,basalt-object-store-g3,basalt-tls,someone-elses"
+	if got := strings.Join(left, ","); got != want {
+		t.Errorf("left %s, want %s (the previous generation stays while servers roll)", got, want)
 	}
 }

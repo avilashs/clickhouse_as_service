@@ -131,6 +131,10 @@ type Observed struct {
 	ObservedAt        time.Time         `json:"observedAt"`
 }
 
+// LabelObjectKeyGeneration marks a Secret that holds one generation of a cluster's object-store
+// credentials (ADR-0009). The agent deletes those two or more generations behind the one desired.
+const LabelObjectKeyGeneration = "basalt.io/object-key-generation"
+
 // Phase is the engine's verdict on observed state.
 type Phase string
 

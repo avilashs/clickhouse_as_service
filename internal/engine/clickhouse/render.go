@@ -165,7 +165,7 @@ func (e Engine) Render(in engine.RenderInput) (engine.Desired, error) {
 
 	objs := []engine.Object{namespace(n, c), usersSecretObj(n)}
 	if c.Spec.Backend() == model.StorageObject {
-		objs = append(objs, objectSecretObj(n, in.Cell))
+		objs = append(objs, objectSecretObj(n, in.Cell, c.ObjectKeyGeneration))
 	}
 	objs = append(objs, networkPolicies(n, in.Cell)...)
 	objs = append(objs, keeper(n, size, c.Spec.KeeperImageVersion()), server(n, c, size, in.Cell))
@@ -428,7 +428,7 @@ func server(n names, c model.Cluster, size model.Size, cell model.Cell) engine.O
 	}
 	files := map[string]any{"basalt-openssl.xml": opensslXML, "basalt-access.xml": accessXML, "users.d/zz-basalt-default-user.xml": defaultUserXML}
 	if c.Spec.Backend() == model.StorageObject {
-		podSpec["containers"].([]any)[0].(map[string]any)["env"] = objectEnv(n, cell)
+		podSpec["containers"].([]any)[0].(map[string]any)["env"] = objectEnv(n, cell, c.ObjectKeyGeneration)
 		files[objectConfigFile] = objectStorageXML(n, c, cell)
 	}
 	dataClaim := map[string]any{

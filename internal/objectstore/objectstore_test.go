@@ -3,6 +3,7 @@ package objectstore
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,13 +44,24 @@ func (f *fakeGarage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(404)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"id": id})
+		keys := []map[string]string{}
+		for k := range f.allowed[id] {
+			keys = append(keys, map[string]string{"accessKeyId": k})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "keys": keys})
 	case "/v2/CreateBucket":
 		alias := body["globalAlias"].(string)
 		f.buckets[alias] = "bid-" + alias
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": "bid-" + alias})
 	case "/v2/GetKeyInfo":
 		k, ok := f.keys[q.Get("search")]
+		if q.Get("id") != "" {
+			for _, kk := range f.keys {
+				if kk[0] == q.Get("id") {
+					k, ok = kk, true
+				}
+			}
+		}
 		if !ok {
 			w.WriteHeader(404)
 			return
@@ -78,10 +90,18 @@ func (f *fakeGarage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "/v2/DeleteKey":
+		found := false
 		for n, k := range f.keys {
 			if k[0] == q.Get("id") {
 				delete(f.keys, n)
+				found = true
 			}
+		}
+		for _, grants := range f.allowed {
+			delete(grants, q.Get("id"))
+		}
+		if !found {
+			w.WriteHeader(404)
 		}
 	default:
 		w.WriteHeader(404)
@@ -179,5 +199,64 @@ func TestAzureEnsureCreatesAPrivateContainerAndAContainerSAS(t *testing.T) {
 	}
 	if got[len(got)-1] != "DELETE "+id+"/blobServices/default/containers/basalt-cabc" {
 		t.Fatalf("calls %v", got)
+	}
+}
+
+func TestGarageRotateAndRevoke(t *testing.T) {
+	f := newFakeGarage()
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	g := Garage{AdminEndpoint: srv.URL, AdminToken: "admin-token"}
+	ctx := context.Background()
+	old, err := g.Ensure(ctx, "cabc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.Rotate(ctx, "cabc", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a retry whose first result was never stored: the unused key goes, the current one stays
+	next, err := g.Rotate(ctx, "cabc", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grants := f.allowed["bid-basalt-cabc"]
+	if len(grants) != 2 || grants[old.AccessKey] == "" || grants[next.AccessKey] != `{"owner":false,"read":true,"write":true}` {
+		t.Fatalf("grants after rotation: %v", grants)
+	}
+	if _, ok := grants[first.AccessKey]; ok || first.AccessKey == next.AccessKey {
+		t.Fatalf("the unused key of the first attempt is still granted: %v", grants)
+	}
+	if err := g.Revoke(ctx, "cabc", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Revoke(ctx, "cabc", old); err != nil {
+		t.Fatalf("revoking twice: %v", err)
+	}
+	if len(grants) != 1 || grants[next.AccessKey] == "" {
+		t.Fatalf("after revoke: %v", grants)
+	}
+	if _, err := g.Rotate(ctx, "cnone", Credentials{}); !IsPermanent(err) {
+		t.Errorf("rotating a cluster without a bucket must fail for good: %v", err)
+	}
+}
+
+func TestAzureRotateIssuesANewSAS(t *testing.T) {
+	var issued int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/ListServiceSas") {
+			issued++
+			_ = json.NewEncoder(w).Encode(map[string]string{"serviceSasToken": fmt.Sprintf("sv=x&sig=%d", issued)})
+		}
+	}))
+	defer srv.Close()
+	az := Azure{StorageAccountID: "/subscriptions/s/resourceGroups/r/providers/Microsoft.Storage/storageAccounts/acct", ARM: srv.URL}
+	cr, err := az.Rotate(context.Background(), "cabc", Credentials{})
+	if err != nil || !strings.Contains(cr.ConnectionString, "sig=1") {
+		t.Fatalf("%+v %v", cr, err)
+	}
+	if err := az.Revoke(context.Background(), "cabc", cr); err != nil {
+		t.Fatal(err)
 	}
 }

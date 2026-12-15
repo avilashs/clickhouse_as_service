@@ -96,12 +96,21 @@ func run(log *slog.Logger) error {
 	w.RegisterWorkflow(workflows.BackupCluster)
 	w.RegisterWorkflow(workflows.RestoreCluster)
 	w.RegisterWorkflow(workflows.VerifyBackup)
+	w.RegisterWorkflow(workflows.RotateStorageCredentials)
 	w.RegisterActivity(acts)
 
+	sched := workflows.Schedule{Tick: envDuration("BASALT_SCHEDULER_TICK", 30*time.Second)}
 	if acts.Backup != nil {
 		bc := cfg.Backup
-		go workflows.RunScheduler(ctx, log, st, tc, objs, workflows.Schedule{Interval: bc.Interval, FullEvery: bc.FullEvery,
-			Retention: bc.Retention, VerifyInterval: bc.VerifyInterval, Tick: envDuration("BASALT_SCHEDULER_TICK", 30*time.Second)})
+		sched.Interval, sched.FullEvery, sched.Retention, sched.VerifyInterval = bc.Interval, bc.FullEvery, bc.Retention, bc.VerifyInterval
+	} else {
+		objs = nil
+	}
+	if acts.ObjectStore != nil {
+		sched.RotationInterval = cfg.ObjectStore.KeyRotationInterval
+	}
+	if sched.Interval > 0 || sched.VerifyInterval > 0 || objs != nil || sched.RotationInterval > 0 {
+		go workflows.RunScheduler(ctx, log, st, tc, objs, sched)
 	}
 	go sweep(ctx, log, st, tc)
 	go healthSync(ctx, log, st, acts.Engines)
@@ -171,7 +180,12 @@ func objectStoreProvisioner(ctx context.Context, cfg config.Config, sec secrets.
 		}
 		// ARM authentication comes from the environment (a managed identity's token in a real
 		// deployment; the sandbox's network proxy here). Token stays nil.
-		return objectstore.Azure{StorageAccountID: oc.AzureStorageAccountID, BucketPrefix: prefix}, nil
+		az := objectstore.Azure{StorageAccountID: oc.AzureStorageAccountID, BucketPrefix: prefix}
+		if oc.KeyRotationInterval > 0 {
+			// a replaced SAS cannot be revoked: it lasts three rotation intervals, not a year
+			az.SASLifetime = 3 * oc.KeyRotationInterval
+		}
+		return az, nil
 	case "aws":
 		// credentials from the SDK's default chain: IRSA or EKS Pod Identity, an instance role, or
 		// the environment; the identity needs deploy/aws/control-plane-policy.json

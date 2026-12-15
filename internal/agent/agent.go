@@ -284,9 +284,51 @@ func (a *Agent) apply(ctx context.Context, e api.DesiredEntry) error {
 			return fmt.Errorf("%v/%v: %w", o["kind"], md["name"], err)
 		}
 	}
+	if err := pruneObjectKeySecrets(ctx, a.Kube, e.ClusterID, e.Desired); err != nil {
+		return err
+	}
 	return a.annotate(ctx, e.Desired.Namespace, map[string]string{
 		annAppliedHash: e.Hash, annAppliedGen: strconv.FormatInt(e.Generation, 10),
 	})
+}
+
+// pruneObjectKeySecrets deletes the Secrets of object-store credential generations two or more
+// behind the desired one (ADR-0009). The previous generation stays: servers that have not been
+// restarted yet still run on it until the rotation has rolled through. Only Secrets that carry the
+// generation label and this cluster's label, in this cluster's namespace, are considered.
+func pruneObjectKeySecrets(ctx context.Context, kc kubernetes.Interface, clusterID string, d engine.Desired) error {
+	want := int64(-1)
+	for _, o := range d.Objects {
+		if o["kind"] != "Secret" {
+			continue
+		}
+		md, _ := o["metadata"].(map[string]any)
+		lb, _ := md["labels"].(map[string]any)
+		if g, ok := lb[engine.LabelObjectKeyGeneration].(string); ok {
+			if n, err := strconv.ParseInt(g, 10, 64); err == nil {
+				want = n
+			}
+		}
+	}
+	if want < 2 {
+		return nil
+	}
+	list, err := kc.CoreV1().Secrets(d.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: engine.LabelObjectKeyGeneration + "," + labelCluster + "=" + clusterID,
+	})
+	if err != nil {
+		return err
+	}
+	for _, sec := range list.Items {
+		g, err := strconv.ParseInt(sec.Labels[engine.LabelObjectKeyGeneration], 10, 64)
+		if err != nil || g >= want-1 {
+			continue
+		}
+		if err := kc.CoreV1().Secrets(d.Namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *Agent) ssa(ctx context.Context, o engine.Object) error {

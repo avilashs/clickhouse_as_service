@@ -484,3 +484,46 @@ func (a *AWS) emptyBucket(ctx context.Context, bucket string, owner *string) err
 		up.KeyMarker, up.UploadIdMarker = page.NextKeyMarker, page.NextUploadIdMarker
 	}
 }
+
+// Rotate creates a second access key for the cluster's user, after deleting any key other than
+// current (left by a rotation that never finished: IAM allows two keys per user), and returns once
+// the new key works.
+func (a *AWS) Rotate(ctx context.Context, clusterID string, current Credentials) (Credentials, error) {
+	user := keyName(clusterID)
+	keys, err := a.IAM.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: aws.String(user)})
+	if apiCode(err) == "NoSuchEntity" {
+		return Credentials{}, Permanent(fmt.Errorf("cluster %s has no IAM user to rotate a key for", clusterID))
+	}
+	if err != nil {
+		return Credentials{}, fmt.Errorf("user %s keys: %w", user, err)
+	}
+	for _, k := range keys.AccessKeyMetadata {
+		if aws.ToString(k.AccessKeyId) == current.AccessKey {
+			continue
+		}
+		if _, err := a.IAM.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: aws.String(user), AccessKeyId: k.AccessKeyId}); err != nil && apiCode(err) != "NoSuchEntity" {
+			return Credentials{}, fmt.Errorf("user %s: delete key %s: %w", user, aws.ToString(k.AccessKeyId), err)
+		}
+	}
+	k, err := a.IAM.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: aws.String(user)})
+	if err != nil {
+		return Credentials{}, fmt.Errorf("user %s access key: %w", user, err)
+	}
+	cr := Credentials{AccessKey: aws.ToString(k.AccessKey.AccessKeyId), SecretKey: aws.ToString(k.AccessKey.SecretAccessKey)}
+	if err := a.waitForKey(ctx, cr, BucketName(a.BucketPrefix, clusterID)); err != nil {
+		return Credentials{}, err
+	}
+	return cr, nil
+}
+
+// Revoke deletes the old access key.
+func (a *AWS) Revoke(ctx context.Context, clusterID string, old Credentials) error {
+	if old.AccessKey == "" {
+		return nil
+	}
+	_, err := a.IAM.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{UserName: aws.String(keyName(clusterID)), AccessKeyId: aws.String(old.AccessKey)})
+	if err != nil && apiCode(err) != "NoSuchEntity" {
+		return fmt.Errorf("revoke key %s: %w", old.AccessKey, err)
+	}
+	return nil
+}

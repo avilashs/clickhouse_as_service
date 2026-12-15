@@ -643,3 +643,40 @@ func TestAWSDeleteLeavesAForeignBucketAlone(t *testing.T) {
 		t.Fatal("a bucket of another account must not be treated as gone or emptied")
 	}
 }
+
+func TestAWSRotateAndRevoke(t *testing.T) {
+	ctx := context.Background()
+	a, _, fi := newTestAWS("eu-west-1")
+	old, err := a.Ensure(ctx, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := a.Rotate(ctx, "c1", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a retry: IAM allows two keys per user, so the unused one must go before another is made
+	next, err := a.Rotate(ctx, "c1", old)
+	if err != nil {
+		t.Fatalf("retried rotation: %v", err)
+	}
+	keys := fi.users["basalt-c1"].keys
+	if len(keys) != 2 || keys[old.AccessKey] == "" || keys[next.AccessKey] != next.SecretKey {
+		t.Fatalf("keys after rotation: %v", keys)
+	}
+	if _, ok := keys[first.AccessKey]; ok {
+		t.Error("the unused key of the first attempt is still active")
+	}
+	if err := a.Revoke(ctx, "c1", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Revoke(ctx, "c1", old); err != nil {
+		t.Fatalf("revoking twice: %v", err)
+	}
+	if len(keys) != 1 || keys[next.AccessKey] == "" {
+		t.Fatalf("after revoke: %v", keys)
+	}
+	if _, err := a.Rotate(ctx, "cnone", Credentials{}); !IsPermanent(err) {
+		t.Errorf("rotating a cluster without a user must fail for good: %v", err)
+	}
+}

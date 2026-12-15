@@ -25,6 +25,8 @@ type Store interface {
 	// GetOrCreate returns the secret, creating it with gen() if absent. Idempotent.
 	GetOrCreate(ctx context.Context, name string, gen func() (string, error)) (string, error)
 	Get(ctx context.Context, name string) (string, error)
+	// Delete removes one secret; a secret that does not exist is no error.
+	Delete(ctx context.Context, name string) error
 	// DeletePrefix removes every secret under prefix (e.g. "clusters/<id>/").
 	DeletePrefix(ctx context.Context, prefix string) error
 }
@@ -150,6 +152,17 @@ func (s *FileStore) GetOrCreate(ctx context.Context, name string, gen func() (st
 		return "", err
 	}
 	return s.Get(ctx, name)
+}
+
+func (s *FileStore) Delete(_ context.Context, name string) error {
+	p, err := s.path(name)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (s *FileStore) DeletePrefix(_ context.Context, prefix string) error {
