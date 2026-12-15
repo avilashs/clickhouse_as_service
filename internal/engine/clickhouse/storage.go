@@ -11,7 +11,7 @@ import (
 // Storage backends (ADR-0009): where a cluster's table data lives.
 
 const (
-	objectSecret     = "basalt-object-store" // Kubernetes Secret with the cluster's object-store credentials
+	objectSecret     = engine.ObjectKeySecretGen0 // Kubernetes Secret with the cluster's object-store credentials (generation 0)
 	objectConfigFile = "basalt-object-storage.xml"
 	objectPolicy     = "object"
 	objectDisk       = "object"

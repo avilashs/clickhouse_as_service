@@ -15,7 +15,7 @@ Settings that need the cluster (TLS ports and certificates, Keeper, replicated a
 are left out; the live cluster tests cover them. Needs the `clickhouse` binary of the pinned
 release on PATH. Usage: test/stability/render_boot.py
 """
-import os, re, shutil, subprocess, sys, tempfile, time, urllib.request
+import base64, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 import xml.etree.ElementTree as ET
 import yaml
 
@@ -122,7 +122,7 @@ def main():
             # The operator connects over HTTP as clickhouse_operator, whose own profile sets
             # log_queries = 0. M4 found a `const` constraint on log_queries locking it out of every
             # server, so the check uses the same transport, with and without the URL parameter.
-            import base64, urllib.error
+
             def http_as_operator(extra=""):
                 req = urllib.request.Request("http://127.0.0.1:18123/?query=select%20version()" + extra)
                 req.add_header("Authorization", "Basic " + base64.b64encode(b"clickhouse_operator:op").decode())
@@ -148,6 +148,17 @@ def main():
                 ok = bool(days) and re.search(rf"TTL (event|finish)_date \+ toIntervalDay\({days.group(1)}\)", got) is not None
                 if name == "query_thread_log": ok = False
                 check(f"system.{name} has the rendered TTL ({days.group(1) if days else '?'} days)", ok, got[-160:])
+            # very wide log tables keep Compact parts (a Wide metric_log part is ~4,200 files)
+            for key, val in sorted(settings.items()):
+                if not key.endswith("_log/settings"):
+                    continue
+                name = key.rsplit("/", 1)[0]
+                got = q(f"select engine_full from system.tables where database='system' and name='{name}'").stdout
+                check(f"system.{name} is created with {val}", val.replace(" ", "") in got.replace(" ", ""), got[-200:])
+                if name == "metric_log":
+                    time.sleep(2); q("system flush logs")
+                    parts = q("select part_type, count() from system.parts where database='system' and table='metric_log' and active group by 1 format TSV").stdout.strip()
+                    check("system.metric_log parts are Compact", parts != "" and "Wide" not in parts, parts)
             extra = sorted(t.rsplit("/", 1)[0] for t in settings if re.search(r"_log/(ttl|engine)$", t) and t.rsplit("/", 1)[0] not in created)
             check("no rendered TTL names a log table the server does not create", not extra, str(extra))
         finally:

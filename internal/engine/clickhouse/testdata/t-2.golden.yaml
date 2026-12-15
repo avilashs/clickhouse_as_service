@@ -535,6 +535,7 @@ objects:
         merge_tree/number_of_free_entries_in_pool_to_lower_max_size_of_merge: 1
         merge_tree/parts_to_delay_insert: 1000
         merge_tree/parts_to_throw_insert: 3000
+        metric_log/settings: min_bytes_for_wide_part = 1099511627776
         metric_log/ttl: event_date + INTERVAL 3 DAY
         mysql_port: _removed_
         opentelemetry_span_log/engine: engine MergeTree partition by toYYYYMM(finish_date)
@@ -545,6 +546,7 @@ objects:
         processors_profile_log/ttl: event_date + INTERVAL 3 DAY
         query_log/engine: Engine = MergeTree PARTITION BY event_date ORDER BY event_time
           TTL event_date + interval 14 day
+        query_metric_log/settings: min_bytes_for_wide_part = 1099511627776
         query_metric_log/ttl: event_date + INTERVAL 3 DAY
         query_views_log/ttl: event_date + INTERVAL 7 DAY
         remote_url_allow_hosts/host: basalt-no-egress.invalid

@@ -65,8 +65,8 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
 | Store | Bucket/container | Credentials | Status |
 |---|---|---|---|
 | Garage (local fixture) | admin API v2 `CreateBucket` | a Garage key allowed on that bucket only (read, write; not owner) | implemented, tested live on kind |
-| Azure Blob | ARM: container in the cell's storage account | a service SAS for that container (read, add, create, write, delete, list), one year, rotation not built yet | implemented, not yet tested live |
-| AWS S3 | a bucket `<prefix><cluster id>` per cluster: Block Public Access, ACLs disabled, SSE-S3, a TLS-only bucket policy, a lifecycle rule for abandoned uploads, cost tags; every call names the expected owner | an IAM user under `/basalt/` with an inline policy for that bucket only, in this account (`s3:ResourceAccount`), under a permissions boundary; one access key (ClickHouse's S3 disk cannot refresh session credentials), no rotation yet | implemented; unit tests with fakes, and the full create/use/retry/delete cycle against the moto emulator over HTTPS ([log](../evidence/aws-provisioner-moto.log)). Not yet run against real AWS, and moto ignores policy conditions and IAM resource scoping, so the IAM policies are checked by the unit tests only |
+| Azure Blob | ARM: container in the cell's storage account | a service SAS for that container (read, add, create, write, delete, list), three rotation intervals (one year if rotation is off); a replaced SAS cannot be revoked and stays valid until it expires | implemented, not yet tested live |
+| AWS S3 | a bucket `<prefix><cluster id>` per cluster: Block Public Access, ACLs disabled, SSE-S3, a TLS-only bucket policy, a lifecycle rule for abandoned uploads, cost tags; every call names the expected owner | an IAM user under `/basalt/` with an inline policy for that bucket only, in this account (`s3:ResourceAccount`), under a permissions boundary; one access key (ClickHouse's S3 disk cannot refresh session credentials), rotated (below) | implemented; unit tests with fakes, and the full create/use/retry/delete cycle against the moto emulator over HTTPS ([log](../evidence/aws-provisioner-moto.log)). Not yet run against real AWS, and moto ignores policy conditions and IAM resource scoping, so the IAM policies are checked by the unit tests only |
 
 ### What it does not do
 
@@ -103,4 +103,56 @@ bucket and its credentials.
   under `/basalt/` and only with the boundary, plus read-only `iam:GetUser`.
 - Emptying a bucket re-lists from the start after each deletion pass instead of following a marker: the moto
   emulator returned nothing after a marker whose entry had been deleted, where S3 continues.
+
+### Credential rotation (added 2026-12-15)
+
+Each cluster's store credentials come in generations. Generation 0 is created with the cluster and keeps the
+names it always had, so clusters created before rotation existed do not restart. A rotation:
+
+1. issues generation N+1 while N keeps working (Garage and AWS: a second key; Azure: a new SAS), after
+   removing any credentials left by a rotation that never finished (IAM allows two keys per user);
+2. points the desired state at N+1. The servers read their credentials from a Secret named for the
+   generation (`basalt-object-store-g<N>`), so the pod template changes and the operator restarts the
+   replicas one at a time. A pod cannot start with the old credentials: until the new Secret exists, it waits;
+3. waits until every replica runs and the cluster is healthy (servers check their object disk at startup);
+4. revokes generation N, then forgets it.
+
+If step 3 does not converge, generation N is published again (its credentials still work), the unused new
+credentials are revoked, and the operation fails with the cluster ACTIVE. The agent deletes credential
+Secrets two or more generations old; the previous one stays while replicas roll.
+
+It runs on a schedule (`BASALT_OBJECT_KEY_ROTATION_INTERVAL`, default 30 days, 0 = off; a failed scheduled
+rotation is retried the next day) and on demand (`POST …/clusters/{cluster}/rotateStorageCredentials`, for
+example after a suspected leak). A cluster with one replica is unavailable while its server restarts.
+
+**Azure** cannot revoke a service SAS without a stored access policy or rotating the account key (which would
+end every cluster's SAS). A replaced SAS therefore stays valid until it expires; with rotation on, SAS tokens
+are issued for three rotation intervals instead of a year, which bounds that window.
+
+Tested live on the local cell, two rotations of one object cluster (docs/evidence/storage-credential-rotation.md):
+replicas restarted one at a time, the old key was refused afterwards, data and writes intact. Not yet run on
+AWS or Azure (the provider calls are unit-tested; AWS also against moto).
+
+### Found while testing rotation
+
+- **Very wide system log tables exhausted file descriptors.** `metric_log` (2,112 columns) and
+  `query_metric_log` (1,557) switch to Wide parts above 10 MiB, one file per column plus marks; a merge of a few
+  opens more than the 20,000 descriptors a server has under gVisor, and the replica then fails every query with
+  "Too many open files". It happened on a live replica two minutes after its rotation restart, and is very
+  likely the unexplained finding in docs/m5-report.md (item 9). Fixed for every cluster: those two tables keep
+  Compact parts (`min_bytes_for_wide_part` 1 TiB); checked on a stock 26.8 server
+  (docs/evidence/render-boot-compact-metric-log.log) and live (descriptors stay under ~130, bursts of 2,000 to
+  8,900 before).
+- **A damaged local log table stops a server from starting.** After the descriptor exhaustion the gVisor
+  sandbox hung (as in M5); forcing it down left `system.asynchronous_metric_log` with overlapping parts, and the
+  server exited at every start ("Part … intersects previous part"). Not fixed: the replica was rebuilt by
+  replacing its volume. Log tables are disposable, and the platform should drop such a table rather than lose
+  the replica.
+- **A rebuilt object replica orphans its old objects.** Replacing an object replica's volume loses the disk
+  metadata that names its objects; the rebuilt replica fetches the data again under the same prefix and the
+  old objects stay in the bucket, unreferenced and billed (33 orphaned objects in the test). Not fixed: needs a
+  cleanup of objects no replica's metadata refers to.
+- **The schema copy cannot recreate a table on a dynamic cache disk.** ClickHouse rejects its own `SHOW CREATE`
+  output for `SETTINGS disk = disk(type='cache', …)`, so a rebuilt replica stays without such a table. Seen
+  with a table from the security probes; not fixed.
 

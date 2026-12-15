@@ -40,6 +40,10 @@ uploads left unfinished for a day, and the tags `basalt:cluster` and `basalt:man
 Deleting the cluster deletes every object (and version), every unfinished upload, the bucket, the key, the
 policy and the user.
 
-Not built: key rotation (a key lives as long as its cluster), SSE-KMS, and IAM roles for the servers
+Keys are rotated (ADR-0009): every `BASALT_OBJECT_KEY_ROTATION_INTERVAL` (default 30 days) and on demand, by
+adding a second key, restarting the replicas onto it, then deleting the old one; `control-plane-policy.json`
+already allows those calls.
+
+Not built: SSE-KMS, and IAM roles for the servers
 instead of keys (ClickHouse's S3 disk can use web-identity credentials on EKS; that would remove the
 long-lived key but ties a cluster to one IAM role per pod identity).

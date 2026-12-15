@@ -94,6 +94,9 @@ var logsWithFixedEngine = map[string]string{
 	"opentelemetry_span_log": "engine MergeTree partition by toYYYYMM(finish_date) order by (finish_date, finish_time_us) TTL finish_date + interval %d day",
 }
 
+// wideSystemLogs are the log tables with over a thousand columns.
+var wideSystemLogs = []string{"metric_log", "query_metric_log"}
+
 func systemLogSettings() map[string]any {
 	s := map[string]any{}
 	for t, d := range systemLogTTLDays {
@@ -110,6 +113,14 @@ func systemLogSettings() map[string]any {
 	s["session_log/flush_interval_milliseconds"] = 7500
 	// the stock level is trace; information keeps text_log useful without flooding it
 	s["text_log/level"] = "information"
+	// metric_log (2,112 columns in 26.8) and query_metric_log (1,557) stay in Compact parts, one
+	// file per part. Above 10 MiB a part becomes Wide, one file per column plus its marks, and a
+	// merge of a few Wide parts opens more files than the 20,000 a server may have under gVisor:
+	// the replica then fails every query with "Too many open files" (seen on a live object cluster
+	// two minutes after a restart, 2026-12-15; very likely the unexplained M5 finding too).
+	for _, t := range wideSystemLogs {
+		s[t+"/settings"] = "min_bytes_for_wide_part = 1099511627776"
+	}
 	return s
 }
 

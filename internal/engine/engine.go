@@ -135,6 +135,10 @@ type Observed struct {
 // credentials (ADR-0009). The agent deletes those two or more generations behind the one desired.
 const LabelObjectKeyGeneration = "basalt.io/object-key-generation"
 
+// ObjectKeySecretGen0 is the Secret name of generation 0. Clusters created before rotation existed
+// have it without the generation label; the agent treats it as generation 0.
+const ObjectKeySecretGen0 = "basalt-object-store"
+
 // Phase is the engine's verdict on observed state.
 type Phase string
 

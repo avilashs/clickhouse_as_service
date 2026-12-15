@@ -89,7 +89,8 @@ func credSecret(ns, name, cluster, gen string) *corev1.Secret {
 func TestPruneObjectKeySecrets(t *testing.T) {
 	ns := "ch-c1"
 	kc := fake.NewSimpleClientset(
-		credSecret(ns, "basalt-object-store", "c1", "0"),
+		// generation 0 of a cluster created before rotation existed: no generation label
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "basalt-object-store", Namespace: ns, Labels: map[string]string{labelCluster: "c1"}}},
 		credSecret(ns, "basalt-object-store-g1", "c1", "1"),
 		credSecret(ns, "basalt-object-store-g2", "c1", "2"),
 		credSecret(ns, "basalt-object-store-g3", "c1", "3"),

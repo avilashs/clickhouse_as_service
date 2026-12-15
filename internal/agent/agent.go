@@ -313,15 +313,20 @@ func pruneObjectKeySecrets(ctx context.Context, kc kubernetes.Interface, cluster
 	if want < 2 {
 		return nil
 	}
-	list, err := kc.CoreV1().Secrets(d.Namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: engine.LabelObjectKeyGeneration + "," + labelCluster + "=" + clusterID,
-	})
+	list, err := kc.CoreV1().Secrets(d.Namespace).List(ctx, metav1.ListOptions{LabelSelector: labelCluster + "=" + clusterID})
 	if err != nil {
 		return err
 	}
 	for _, sec := range list.Items {
-		g, err := strconv.ParseInt(sec.Labels[engine.LabelObjectKeyGeneration], 10, 64)
-		if err != nil || g >= want-1 {
+		var g int64
+		if v, ok := sec.Labels[engine.LabelObjectKeyGeneration]; ok {
+			if g, err = strconv.ParseInt(v, 10, 64); err != nil {
+				continue
+			}
+		} else if sec.Name != engine.ObjectKeySecretGen0 {
+			continue // not a credential Secret
+		}
+		if g >= want-1 {
 			continue
 		}
 		if err := kc.CoreV1().Secrets(d.Namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {

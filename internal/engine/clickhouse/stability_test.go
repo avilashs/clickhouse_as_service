@@ -248,3 +248,20 @@ func must(b []byte, err error) []byte {
 	}
 	return b
 }
+
+// The very wide log tables stay in Compact parts (a Wide part of metric_log is ~4,200 files), and
+// never through an engine string, with which ClickHouse rejects a separate settings element.
+func TestWideLogTablesStayCompact(t *testing.T) {
+	s := systemLogSettings()
+	for _, tbl := range wideSystemLogs {
+		if s[tbl+"/settings"] != "min_bytes_for_wide_part = 1099511627776" {
+			t.Errorf("%s settings %v", tbl, s[tbl+"/settings"])
+		}
+		if _, ok := s[tbl+"/engine"]; ok {
+			t.Errorf("%s has an engine string; settings must go into it instead", tbl)
+		}
+		if _, ok := systemLogTTLDays[tbl]; !ok {
+			t.Errorf("%s is not a log table the server creates", tbl)
+		}
+	}
+}
