@@ -96,7 +96,11 @@ func objectEnv(n names, cell model.Cell) []any {
 	if o.Kind == model.ObjectAzure {
 		return append(env, fromSecret(envObjectConnString, "connection_string"))
 	}
-	endpoint := strings.TrimSuffix(o.Endpoint, "/") + "/" + model.ObjectBucket(n.id) + "/$(" + envPodName + ")/"
+	endpoint := strings.TrimSuffix(o.Endpoint, "/") + "/" + o.Bucket(n.id) + "/$(" + envPodName + ")/"
+	if o.VirtualHosted { // https://<bucket>.s3.<region>.amazonaws.com/<pod>/
+		scheme, host, _ := strings.Cut(strings.TrimSuffix(o.Endpoint, "/"), "://")
+		endpoint = scheme + "://" + o.Bucket(n.id) + "." + host + "/$(" + envPodName + ")/"
+	}
 	return append(env,
 		map[string]any{"name": envObjectEndpoint, "value": endpoint},
 		fromSecret(envObjectAccessKey, "access_key"),
@@ -113,7 +117,7 @@ func objectStorageXML(n names, c model.Cluster, cell model.Cell) string {
 		disk = fmt.Sprintf(`<type>azure_blob_storage</type>
         <connection_string from_env="%s"/>
         <container_name>%s</container_name>
-        <container_already_exists>true</container_already_exists>`, envObjectConnString, model.ObjectBucket(n.id))
+        <container_already_exists>true</container_already_exists>`, envObjectConnString, o.Bucket(n.id))
 	} else {
 		region := o.Region
 		if region == "" {

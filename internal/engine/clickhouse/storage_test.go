@@ -233,3 +233,30 @@ func TestObjectClusterSystemLogsStayLocal(t *testing.T) {
 }
 
 func fmt_(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// An AWS cell: virtual-hosted addressing, the cell's bucket prefix, egress by CIDR on 443.
+func TestRenderAWSObjectStorage(t *testing.T) {
+	in := testInput()
+	in.Cell = s3Cell()
+	in.Cell.Storage.Object = &model.ObjectStoreTarget{Kind: model.ObjectS3, Endpoint: "https://s3.ap-south-1.amazonaws.com",
+		Host: "s3.ap-south-1.amazonaws.com", Port: 443, Region: "ap-south-1", BucketPrefix: "acme-basalt-", VirtualHosted: true,
+		EgressCIDRs: []string{"52.219.0.0/16"}}
+	in.Cluster.Spec.Storage = model.StorageObject
+	d, err := Engine{}.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := json.Marshal(d.Objects)
+	want := `"value":"https://acme-basalt-` + in.Cluster.ID + `.s3.ap-south-1.amazonaws.com/$(BASALT_POD_NAME)/"`
+	if !strings.Contains(string(all), want) {
+		t.Errorf("endpoint: want %s", want)
+	}
+	chi := objectOf(d, "ClickHouseInstallation", "")
+	xml := chi["spec"].(map[string]any)["configuration"].(map[string]any)["files"].(map[string]any)[objectConfigFile].(string)
+	if !strings.Contains(xml, "<region>ap-south-1</region>") {
+		t.Errorf("region not rendered:\n%s", xml)
+	}
+	if !strings.Contains(string(all), `"cidr":"52.219.0.0/16"`) || !strings.Contains(string(all), `"port":443`) {
+		t.Error("egress to the S3 ranges on 443 missing")
+	}
+}

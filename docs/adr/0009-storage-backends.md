@@ -66,7 +66,7 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
 |---|---|---|---|
 | Garage (local fixture) | admin API v2 `CreateBucket` | a Garage key allowed on that bucket only (read, write; not owner) | implemented, tested live on kind |
 | Azure Blob | ARM: container in the cell's storage account | a service SAS for that container (read, add, create, write, delete, list), one year, rotation not built yet | implemented, not yet tested live |
-| AWS S3 | | a per-cluster IAM user or a scoped role | not implemented |
+| AWS S3 | a bucket `<prefix><cluster id>` per cluster: Block Public Access, ACLs disabled, SSE-S3, a TLS-only bucket policy, a lifecycle rule for abandoned uploads, cost tags; every call names the expected owner | an IAM user under `/basalt/` with an inline policy for that bucket only, in this account (`s3:ResourceAccount`), under a permissions boundary; one access key (ClickHouse's S3 disk cannot refresh session credentials), no rotation yet | implemented; unit tests with fakes, and the full create/use/retry/delete cycle against the moto emulator over HTTPS ([log](../evidence/aws-provisioner-moto.log)). Not yet run against real AWS, and moto ignores policy conditions and IAM resource scoping, so the IAM policies are checked by the unit tests only |
 
 ### What it does not do
 
@@ -86,3 +86,21 @@ volume. For `object` that volume holds metadata, temporary data and the read cac
 The size catalog gains `localNVMeGiB` for dedicated sizes; cells gain a storage section (SSD and NVMe
 StorageClasses, object store target); the create workflow provisions and the delete workflow removes the
 bucket and its credentials.
+
+### AWS specifics (added 2026-12-15)
+
+- **Bucket names are global** across AWS accounts, so a cell sets `BASALT_OBJECT_BUCKET_PREFIX` (validated:
+  lowercase, single hyphens, at most 51 characters, none of S3's reserved prefixes). A name owned by another
+  account fails cluster creation at once, without retries.
+- **Addressing is virtual-hosted** (`https://<bucket>.s3.<region>.amazonaws.com/<pod>/`); the Garage fixture
+  keeps path style. Server egress is by CIDR (`BASALT_OBJECT_EGRESS_CIDRS`, required): the region's S3 ranges
+  or a gateway VPC endpoint's.
+- **IAM shows a secret only when the key is created.** The workflow therefore provisions only when it holds
+  no complete key pair for the cluster, clears a half-written pair first, and the provisioner replaces any
+  earlier key. Ensure returns only once the new key can write and delete an object, because new IAM keys
+  take seconds to work and ClickHouse checks disk access at startup.
+- **Least privilege for the control plane** (`deploy/aws/`): bucket management only for the prefix, users only
+  under `/basalt/` and only with the boundary, plus read-only `iam:GetUser`.
+- Emptying a bucket re-lists from the start after each deletion pass instead of following a marker: the moto
+  emulator returned nothing after a marker whose entry had been deleted, where S3 continues.
+

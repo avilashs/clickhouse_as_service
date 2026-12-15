@@ -43,7 +43,7 @@ const (
 )
 
 // ObjectStoreTarget is where a cell's object-storage clusters keep their data. Each cluster gets its
-// own bucket (or container) named ObjectBucket(clusterID) and credentials limited to it.
+// own bucket (or container) named Bucket(clusterID) and credentials limited to it.
 type ObjectStoreTarget struct {
 	Kind string `json:"kind"` // ObjectS3 | ObjectAzure
 	// Endpoint is the base URL the servers use: http(s)://host:port for S3 (path-style), or
@@ -52,15 +52,33 @@ type ObjectStoreTarget struct {
 	Host     string `json:"host"`
 	Port     int    `json:"port"`
 	Region   string `json:"region,omitempty"` // S3 signing region
+	// BucketPrefix names each cluster's bucket: <prefix><cluster id> (default "basalt-"). S3 bucket
+	// names are global across AWS accounts, so an AWS cell sets a prefix of its own.
+	BucketPrefix string `json:"bucketPrefix,omitempty"`
+	// VirtualHosted addresses the bucket as <bucket>.<host> (AWS S3) instead of <host>/<bucket>.
+	VirtualHosted bool `json:"virtualHosted,omitempty"`
 	// Egress is who the NetworkPolicy lets server pods reach: an in-cluster Service, or CIDRs.
 	EgressNamespace   string            `json:"egressNamespace,omitempty"`
 	EgressPodSelector map[string]string `json:"egressPodSelector,omitempty"`
 	EgressCIDRs       []string          `json:"egressCidrs,omitempty"`
 }
 
-// ObjectBucket is the bucket (S3) or container (Azure) of one cluster: lowercase, 3 to 63
-// characters, valid in both.
-func ObjectBucket(clusterID string) string { return "basalt-" + clusterID }
+// DefaultBucketPrefix starts every cluster's bucket name unless the cell sets its own.
+const DefaultBucketPrefix = "basalt-"
+
+// ObjectBucketName is the bucket (S3) or container (Azure) of one cluster. Config validation keeps
+// prefixes to lowercase letters, digits and hyphens, short enough for 63 characters, valid in both.
+func ObjectBucketName(prefix, clusterID string) string {
+	if prefix == "" {
+		prefix = DefaultBucketPrefix
+	}
+	return prefix + clusterID
+}
+
+// Bucket is the bucket of one cluster in this store.
+func (t ObjectStoreTarget) Bucket(clusterID string) string {
+	return ObjectBucketName(t.BucketPrefix, clusterID)
+}
 
 // Object-store secret names in the control plane's secret store.
 func ObjectAccessKeySecret(clusterID string) string {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -32,14 +33,18 @@ type Config struct {
 // ObjectStoreConfig says how the control plane provisions each object-storage cluster's bucket and
 // credentials (ADR-0009). The servers' view of the store is Cell.Storage.Object.
 type ObjectStoreConfig struct {
-	// Provisioner: "garage" (local fixture, admin API) or "azure" (ARM: one container per cluster in
-	// AzureStorageAccountID, with a container SAS).
+	// Provisioner: "garage" (local fixture, admin API), "azure" (ARM: one container per cluster in
+	// AzureStorageAccountID, with a container SAS) or "aws" (an S3 bucket and an IAM user per cluster).
 	Provisioner string
 	// Garage: admin API base URL and the S3 endpoint the control plane uses to empty a bucket. The
 	// admin token is read from the secret store (objectstore.GarageAdminTokenSecret).
 	AdminEndpoint, ControlEndpoint string
 	// Azure: the storage account's ARM resource id.
 	AzureStorageAccountID string
+	// AWS: the region comes from Cell.Storage.Object.Region and credentials from the SDK's default
+	// chain. Users are created under AWSIAMPath, with AWSPermissionsBoundary when set.
+	// AWSAPIEndpoint replaces the AWS endpoints (tests against an emulator only).
+	AWSIAMPath, AWSPermissionsBoundary, AWSAPIEndpoint string
 }
 
 // BackupConfig describes the cell's backup storage and the schedules around it. Backups are off
@@ -139,7 +144,12 @@ func Load() (Config, error) {
 	}
 	// ADR-0009 storage backends
 	c.Cell.Storage = model.CellStorage{SSDClass: os.Getenv("BASALT_SSD_STORAGE_CLASS"), NVMeClass: os.Getenv("BASALT_NVME_STORAGE_CLASS")}
-	if ep := os.Getenv("BASALT_OBJECT_ENDPOINT"); ep != "" {
+	provisioner := env("BASALT_OBJECT_PROVISIONER", "garage")
+	ep := os.Getenv("BASALT_OBJECT_ENDPOINT")
+	if ep == "" && provisioner == "aws" && os.Getenv("BASALT_OBJECT_REGION") != "" {
+		ep = "https://s3." + os.Getenv("BASALT_OBJECT_REGION") + ".amazonaws.com"
+	}
+	if ep != "" {
 		pu, err := url.Parse(ep)
 		if err != nil || pu.Host == "" {
 			return c, fmt.Errorf("BASALT_OBJECT_ENDPOINT must look like http://host:port or https://<account>.blob.core.windows.net")
@@ -154,6 +164,17 @@ func Load() (Config, error) {
 		o := &model.ObjectStoreTarget{
 			Kind: env("BASALT_OBJECT_KIND", model.ObjectS3), Endpoint: strings.TrimSuffix(ep, "/"), Host: pu.Hostname(), Port: port,
 			Region: os.Getenv("BASALT_OBJECT_REGION"), EgressNamespace: os.Getenv("BASALT_OBJECT_EGRESS_NAMESPACE"),
+			BucketPrefix: os.Getenv("BASALT_OBJECT_BUCKET_PREFIX"),
+		}
+		if err := validBucketPrefix(o.BucketPrefix); err != nil {
+			return c, err
+		}
+		switch env("BASALT_OBJECT_ADDRESSING", map[bool]string{true: "virtual", false: "path"}[provisioner == "aws"]) {
+		case "virtual":
+			o.VirtualHosted = true
+		case "path":
+		default:
+			return c, fmt.Errorf("BASALT_OBJECT_ADDRESSING must be virtual or path")
 		}
 		if sel := os.Getenv("BASALT_OBJECT_EGRESS_POD_LABELS"); sel != "" {
 			o.EgressPodSelector = map[string]string{}
@@ -165,10 +186,24 @@ func Load() (Config, error) {
 		if cidrs := os.Getenv("BASALT_OBJECT_EGRESS_CIDRS"); cidrs != "" {
 			o.EgressCIDRs = strings.Split(cidrs, ",")
 		}
+		if provisioner == "aws" {
+			if o.Region == "" {
+				return c, fmt.Errorf("BASALT_OBJECT_REGION is required for the aws provisioner")
+			}
+			// server pods reach S3 by address: without CIDRs the NetworkPolicy lets them reach nothing
+			if len(o.EgressCIDRs) == 0 {
+				return c, fmt.Errorf("BASALT_OBJECT_EGRESS_CIDRS is required for the aws provisioner: the S3 ranges of the region (ip-ranges.json, service S3) or of the VPC endpoint")
+			}
+		}
 		c.Cell.Storage.Object = o
 		c.ObjectStore = ObjectStoreConfig{
-			Provisioner: env("BASALT_OBJECT_PROVISIONER", "garage"), AdminEndpoint: os.Getenv("BASALT_OBJECT_ADMIN_ENDPOINT"),
+			Provisioner: provisioner, AdminEndpoint: os.Getenv("BASALT_OBJECT_ADMIN_ENDPOINT"),
 			ControlEndpoint: os.Getenv("BASALT_OBJECT_CONTROL_ENDPOINT"), AzureStorageAccountID: os.Getenv("BASALT_OBJECT_AZURE_ACCOUNT_ID"),
+			AWSIAMPath: env("BASALT_OBJECT_AWS_IAM_PATH", "/basalt/"), AWSPermissionsBoundary: os.Getenv("BASALT_OBJECT_AWS_PERMISSIONS_BOUNDARY"),
+			AWSAPIEndpoint: os.Getenv("BASALT_OBJECT_AWS_API_ENDPOINT"),
+		}
+		if p := c.ObjectStore.AWSIAMPath; !strings.HasPrefix(p, "/") || !strings.HasSuffix(p, "/") {
+			return c, fmt.Errorf("BASALT_OBJECT_AWS_IAM_PATH must start and end with /")
 		}
 	}
 	c.Backup = BackupConfig{
@@ -194,4 +229,24 @@ func Load() (Config, error) {
 func (c Config) CellTokenSHA256() string {
 	s := sha256.Sum256([]byte(c.CellToken))
 	return hex.EncodeToString(s[:])
+}
+
+var bucketPrefixRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// validBucketPrefix keeps <prefix><cluster id> a valid S3 bucket and Azure container name: lowercase
+// letters, digits and single hyphens, 63 characters at most (cluster ids have 12), none of S3's
+// reserved prefixes.
+func validBucketPrefix(p string) error {
+	if p == "" {
+		return nil
+	}
+	if !bucketPrefixRE.MatchString(p) || strings.Contains(p, "--") || len(p)+12 > 63 {
+		return fmt.Errorf("BASALT_OBJECT_BUCKET_PREFIX must be lowercase letters, digits and single hyphens, at most 51 characters")
+	}
+	for _, reserved := range []string{"xn--", "sthree-", "amzn-s3-demo-"} {
+		if strings.HasPrefix(p, reserved) {
+			return fmt.Errorf("BASALT_OBJECT_BUCKET_PREFIX may not start with %q (reserved by S3)", reserved)
+		}
+	}
+	return nil
 }

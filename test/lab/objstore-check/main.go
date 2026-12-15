@@ -37,7 +37,7 @@ func main() {
 		c, err := minio.New(endpoint, &minio.Options{Creds: credentials.NewStaticV4(ak, sk, ""), Region: "us-east-1"})
 		check(err)
 		prefixes := map[string][2]int64{}
-		for o := range c.ListObjects(ctx, model.ObjectBucket(id), minio.ListObjectsOptions{Recursive: true}) {
+		for o := range c.ListObjects(ctx, cfg.Cell.Storage.Object.Bucket(id), minio.ListObjectsOptions{Recursive: true}) {
 			check(o.Err)
 			p := strings.SplitN(o.Key, "/", 2)[0]
 			v := prefixes[p]
@@ -48,14 +48,14 @@ func main() {
 			keys = append(keys, p)
 		}
 		sort.Strings(keys)
-		fmt.Printf("%s: bucket %s\n", id, model.ObjectBucket(id))
+		fmt.Printf("%s: bucket %s\n", id, cfg.Cell.Storage.Object.Bucket(id))
 		for _, p := range keys {
 			fmt.Printf("  %-40s %6d objects %10d bytes\n", p+"/", prefixes[p][0], prefixes[p][1])
 		}
 		others := []string{"basalt-backups"}
 		for _, o := range ids {
 			if o != id {
-				others = append(others, model.ObjectBucket(o))
+				others = append(others, cfg.Cell.Storage.Object.Bucket(o))
 			}
 		}
 		for _, b := range others {

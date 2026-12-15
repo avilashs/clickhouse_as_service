@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +41,23 @@ const GarageAdminTokenSecret = "objectstore/garage-admin-token"
 
 func keyName(clusterID string) string { return "basalt-" + clusterID }
 
+// BucketName is a cluster's bucket (or container) for a bucket prefix ("" = the default).
+func BucketName(prefix, clusterID string) string { return model.ObjectBucketName(prefix, clusterID) }
+
+// Permanent marks an error that retrying cannot fix (a bucket name taken by another account, a
+// user the platform did not create); the workflow fails at once instead of retrying.
+func Permanent(err error) error { return permanentError{err} }
+
+// IsPermanent reports whether err was marked with Permanent.
+func IsPermanent(err error) bool {
+	var p permanentError
+	return errors.As(err, &p)
+}
+
+type permanentError struct{ error }
+
+func (p permanentError) Unwrap() error { return p.error }
+
 // ---------------------------------------------------------------- Garage (S3, local fixture)
 
 // Garage provisions buckets and keys through Garage's admin API (v2). Each cluster gets a bucket and
@@ -47,6 +65,7 @@ func keyName(clusterID string) string { return "basalt-" + clusterID }
 type Garage struct {
 	AdminEndpoint string // e.g. http://127.0.0.1:23903
 	AdminToken    string
+	BucketPrefix  string // see BucketName
 	// S3Endpoint (host:port) and S3Secure are the control plane's view of the S3 API, used to empty a
 	// bucket before deleting it.
 	S3Endpoint string
@@ -96,7 +115,7 @@ type garageKey struct {
 
 func (g Garage) bucket(ctx context.Context, clusterID string) (garageBucket, bool, error) {
 	var b garageBucket
-	st, err := g.call(ctx, http.MethodGet, "/v2/GetBucketInfo?globalAlias="+url.QueryEscape(model.ObjectBucket(clusterID)), nil, &b)
+	st, err := g.call(ctx, http.MethodGet, "/v2/GetBucketInfo?globalAlias="+url.QueryEscape(BucketName(g.BucketPrefix, clusterID)), nil, &b)
 	if st == http.StatusNotFound || st == http.StatusBadRequest {
 		return b, false, nil
 	}
@@ -118,7 +137,7 @@ func (g Garage) Ensure(ctx context.Context, clusterID string) (Credentials, erro
 		return Credentials{}, err
 	}
 	if !ok {
-		if _, err := g.call(ctx, http.MethodPost, "/v2/CreateBucket", map[string]any{"globalAlias": model.ObjectBucket(clusterID)}, &b); err != nil {
+		if _, err := g.call(ctx, http.MethodPost, "/v2/CreateBucket", map[string]any{"globalAlias": BucketName(g.BucketPrefix, clusterID)}, &b); err != nil {
 			return Credentials{}, err
 		}
 	}
@@ -159,9 +178,9 @@ func (g Garage) Delete(ctx context.Context, clusterID string) error {
 	}
 	if bucketOK {
 		if !keyOK {
-			return fmt.Errorf("bucket %s exists without its key; empty it by hand", model.ObjectBucket(clusterID))
+			return fmt.Errorf("bucket %s exists without its key; empty it by hand", BucketName(g.BucketPrefix, clusterID))
 		}
-		if err := EmptyBucket(ctx, g.S3Endpoint, g.S3Secure, k.AccessKeyID, k.SecretAccessKey, model.ObjectBucket(clusterID)); err != nil {
+		if err := EmptyBucket(ctx, g.S3Endpoint, g.S3Secure, k.AccessKeyID, k.SecretAccessKey, BucketName(g.BucketPrefix, clusterID)); err != nil {
 			return err
 		}
 		if _, err := g.call(ctx, http.MethodPost, "/v2/DeleteBucket?id="+url.QueryEscape(b.ID), nil, nil); err != nil {
@@ -220,6 +239,7 @@ func EmptyBucket(ctx context.Context, endpoint string, secure bool, accessKey, s
 // removes its blobs and makes the SAS useless.
 type Azure struct {
 	StorageAccountID string        // /subscriptions/…/resourceGroups/…/providers/Microsoft.Storage/storageAccounts/<name>
+	BucketPrefix     string        // container names: see BucketName
 	ARM              string        // default https://management.azure.com
 	Token            func() string // bearer token for ARM; nil when a proxy or the environment adds it
 	SASLifetime      time.Duration // default one year; rotation is not built yet (ADR-0009)
@@ -272,7 +292,7 @@ func (a Azure) call(ctx context.Context, method, path string, body, out any) (in
 }
 
 func (a Azure) Ensure(ctx context.Context, clusterID string) (Credentials, error) {
-	container := model.ObjectBucket(clusterID)
+	container := BucketName(a.BucketPrefix, clusterID)
 	if _, err := a.call(ctx, http.MethodPut, "/blobServices/default/containers/"+container+"?api-version="+armAPI,
 		map[string]any{"properties": map[string]any{"publicAccess": "None"}}, nil); err != nil {
 		return Credentials{}, err
@@ -304,6 +324,6 @@ func (a Azure) Ensure(ctx context.Context, clusterID string) (Credentials, error
 }
 
 func (a Azure) Delete(ctx context.Context, clusterID string) error {
-	_, err := a.call(ctx, http.MethodDelete, "/blobServices/default/containers/"+model.ObjectBucket(clusterID)+"?api-version="+armAPI, nil, nil)
+	_, err := a.call(ctx, http.MethodDelete, "/blobServices/default/containers/"+BucketName(a.BucketPrefix, clusterID)+"?api-version="+armAPI, nil, nil)
 	return err
 }

@@ -1,0 +1,21 @@
+# go test -run 'AWS' -v ./internal/objectstore/  (unit tests with in-memory fakes, then the live test against moto 5.2.7 over HTTPS)
+# 2026-12-15T15:46:55Z
+=== RUN   TestAWSLive
+    aws_live_test.go:53: bucket live-basalt-l16018826054, user basalt-l16018826054, key AKIARZPU…
+--- PASS: TestAWSLive (13.01s)
+=== RUN   TestAWSEnsureSetsUpBucketAndScopedUser
+--- PASS: TestAWSEnsureSetsUpBucketAndScopedUser (0.00s)
+=== RUN   TestAWSEnsureAgainReplacesTheKey
+--- PASS: TestAWSEnsureAgainReplacesTheKey (0.00s)
+=== RUN   TestAWSUSEast1HasNoLocationConstraint
+--- PASS: TestAWSUSEast1HasNoLocationConstraint (0.00s)
+=== RUN   TestAWSRefusesForeignBucketAndUser
+--- PASS: TestAWSRefusesForeignBucketAndUser (0.00s)
+=== RUN   TestAWSWaitsForTheKey
+--- PASS: TestAWSWaitsForTheKey (0.02s)
+=== RUN   TestAWSDeleteRemovesEverything
+--- PASS: TestAWSDeleteRemovesEverything (0.00s)
+=== RUN   TestAWSDeleteLeavesAForeignBucketAlone
+--- PASS: TestAWSDeleteLeavesAForeignBucketAlone (0.00s)
+PASS
+ok  	github.com/avilashs/clickhouse_as_service/internal/objectstore	13.043s

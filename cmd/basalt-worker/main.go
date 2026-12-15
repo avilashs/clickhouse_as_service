@@ -154,6 +154,7 @@ func healthSync(ctx context.Context, log *slog.Logger, st *store.Store, engines 
 // objectStoreProvisioner builds what creates and deletes object-storage clusters' buckets (ADR-0009).
 func objectStoreProvisioner(ctx context.Context, cfg config.Config, sec secrets.Store) (objectstore.Provisioner, error) {
 	oc := cfg.ObjectStore
+	prefix := cfg.Cell.Storage.Object.BucketPrefix
 	switch oc.Provisioner {
 	case "garage":
 		tok, err := sec.Get(ctx, objectstore.GarageAdminTokenSecret)
@@ -163,14 +164,18 @@ func objectStoreProvisioner(ctx context.Context, cfg config.Config, sec secrets.
 		if oc.AdminEndpoint == "" || oc.ControlEndpoint == "" {
 			return nil, fmt.Errorf("BASALT_OBJECT_ADMIN_ENDPOINT and BASALT_OBJECT_CONTROL_ENDPOINT are required for the garage provisioner")
 		}
-		return objectstore.Garage{AdminEndpoint: oc.AdminEndpoint, AdminToken: tok, S3Endpoint: oc.ControlEndpoint}, nil
+		return objectstore.Garage{AdminEndpoint: oc.AdminEndpoint, AdminToken: tok, S3Endpoint: oc.ControlEndpoint, BucketPrefix: prefix}, nil
 	case "azure":
 		if oc.AzureStorageAccountID == "" {
 			return nil, fmt.Errorf("BASALT_OBJECT_AZURE_ACCOUNT_ID is required for the azure provisioner")
 		}
 		// ARM authentication comes from the environment (a managed identity's token in a real
 		// deployment; the sandbox's network proxy here). Token stays nil.
-		return objectstore.Azure{StorageAccountID: oc.AzureStorageAccountID}, nil
+		return objectstore.Azure{StorageAccountID: oc.AzureStorageAccountID, BucketPrefix: prefix}, nil
+	case "aws":
+		// credentials from the SDK's default chain: IRSA or EKS Pod Identity, an instance role, or
+		// the environment; the identity needs deploy/aws/control-plane-policy.json
+		return objectstore.NewAWS(ctx, cfg.Cell.Storage.Object.Region, prefix, oc.AWSIAMPath, oc.AWSPermissionsBoundary, oc.AWSAPIEndpoint)
 	}
 	return nil, fmt.Errorf("unknown BASALT_OBJECT_PROVISIONER %q", oc.Provisioner)
 }
