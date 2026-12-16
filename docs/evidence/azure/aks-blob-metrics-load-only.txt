@@ -1,0 +1,19 @@
+# Azure Monitor, storage account blob service, 5-minute grain, totals over 2026-12-16T01:35:00Z/2026-12-16T01:50:00Z
+Transactions  PutBlob                     337,421
+Transactions  GetBlob                     204,361
+Transactions  BatchDeleteBlob               6,000
+Transactions  PutBlock                      2,995
+Transactions  PutBlockList                    618
+Transactions  BatchRequest                     70
+Ingress       PutBlob              80,478,508,451
+Ingress       PutBlock             55,287,318,260
+Ingress       GetBlob                 126,736,340
+Ingress       BatchRequest              3,645,580
+Ingress       BatchDeleteBlob           3,156,000
+Ingress       PutBlockList                655,917
+Egress        GetBlob              89,815,134,005
+Egress        PutBlob                 113,710,570
+Egress        BatchRequest              2,050,402
+Egress        BatchDeleteBlob           1,134,000
+Egress        PutBlock                    709,815
+Egress        PutBlockList                186,636

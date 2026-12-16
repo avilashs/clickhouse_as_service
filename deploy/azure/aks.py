@@ -93,7 +93,7 @@ def main():
     elif cmd == "arm":  # aks.py arm METHOD PATH [json-file]: a raw ARM call
         body = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
         st, b, _ = call(sys.argv[2], sys.argv[3], body)
-        print(st, json.dumps(b)[:4000])
+        print(st, json.dumps(b) if os.environ.get("AZ_FULL") else json.dumps(b)[:4000])
     elif cmd == "cat":
         print(invoke(f"kubectl exec -n ch {sys.argv[2]} -c clickhouse -- cat {sys.argv[3]}")[1])
     else:

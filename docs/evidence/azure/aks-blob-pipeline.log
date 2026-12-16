@@ -1,0 +1,34 @@
+PHASE tools-start 2026-12-16T01:38:37Z
+PHASE tools-end 2026-12-16T01:39:07Z
+PHASE load-start 2026-12-16T01:39:07Z
+load seconds: 564
+rows: 99997497
+LOAD-DONE
+PHASE load-end 2026-12-16T01:51:51Z
+stored	object_cache	6	99997497	14.19 GiB
+PHASE clickbench-start 2026-12-16T01:51:51Z
+queries=43 blob_cold_total=172.0s cached2_total=46.7s cached3_total=46.4s no_cache_total=155.9s failed_runs=0
+CBB-DONE
+PHASE clickbench-end 2026-12-16T01:59:22Z
+PHASE stress-start 2026-12-16T01:59:22Z
+== (a) optimizer rewrite of the REGEXP_REPLACE query: is it equivalent? (it was proposed after literals were redacted to '?')
+original groups, rows: 3007986	81032736
+rewrite  groups, rows: 19720796	81032736
+== (b) concurrency on one pod; pod memory limit 27648 MiB, server cap 5.42 GiB resident at start
+c=4: localhost:9000, queries: 40, QPS: 0.608, RPS: 50133392.287, MiB/s: 1144.087, result RPS: 6.491, result MiB/s: 0.000. 50% 3.783 sec. 95% 24.041 sec. 99% 37.181 sec. 
+   errors: 0, memory-limit: 0
+   peak query memory in query_log during this level: 5.04 GiB
+c=16: localhost:9000, queries: 69, errors: 6, QPS: 0.432, RPS: 35058702.053, MiB/s: 639.491, result RPS: 4.717, result MiB/s: 0.000. 50% 10.953 sec. 95% 94.389 sec. 99% 110.611 sec. 
+   errors: 6, memory-limit: 6
+   peak query memory in query_log during this level: 4.80 GiB
+c=64: localhost:9000, queries: 138, errors: 108, QPS: 0.768, RPS: 53972700.341, MiB/s: 627.898, result RPS: 7.551, result MiB/s: 0.000. 50% 31.754 sec. 95% 107.684 sec. 99% 123.278 sec. 
+   errors: 108, memory-limit: 108
+   peak query memory in query_log during this level: 1.90 GiB
+== (c) ingest: 4 writers x 12 inserts x 1M rows (200-byte payload) into a replicated table on the object policy
+ingest: 48000000 rows in 91 s = 527472 rows/s
+replicas synced after 149 s
+object_cache	8	9.81 GiB
+STRESS-DONE
+PHASE stress-end 2026-12-16T02:08:57Z
+cache	15.08 GiB
+PIPELINE-DONE
