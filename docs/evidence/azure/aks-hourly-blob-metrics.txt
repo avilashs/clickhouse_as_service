@@ -1,0 +1,13 @@
+# Azure Monitor, storage account blob service, totals over 2026-12-16T13:35:00Z/2026-12-16T14:00:00Z (the Blob table's backfill, queries, batches and load test; the SSD table makes no Blob requests)
+Transactions  PutBlob                     189,720
+Transactions  GetBlob                     122,092
+Transactions  BatchDeleteBlob              21,952
+Transactions  BatchRequest                    342
+Ingress       PutBlob              24,326,635,196
+Ingress       GetBlob                  75,890,281
+Ingress       BatchRequest             13,444,841
+Ingress       BatchDeleteBlob          11,590,656
+Egress        GetBlob              15,317,990,149
+Egress        PutBlob                  63,938,336
+Egress        BatchRequest              7,528,294
+Egress        BatchDeleteBlob           4,148,928

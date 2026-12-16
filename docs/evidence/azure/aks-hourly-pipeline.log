@@ -1,0 +1,81 @@
+rows per hour 200000, current hour 2026-12-16T13:00:00Z
+PHASE backfill-ssd-start 2026-12-16T13:36:18Z
+backfill ssd: 201600000 rows in 146 s
+PHASE backfill-ssd-end 2026-12-16T13:38:44Z
+PHASE backfill-blob-start 2026-12-16T13:38:44Z
+backfill blob: 201600000 rows in 357 s
+PHASE backfill-blob-end 2026-12-16T13:44:41Z
+after-backfill	ssd	1120	960	192000000	10.31 GiB	default	0
+after-backfill	blob	1120	960	192000000	10.31 GiB	object_cache	0
+PHASE ttl-wait-start 2026-12-16T13:44:42Z
+ttl: expired parts left after 20 s: 0
+ttl-part-log	events_blob	MergeParts	TTLDropMerge	112	437.61 KiB
+ttl-part-log	events_blob	RemovePart	NotAMerge	114	1.03 GiB
+ttl-part-log	events_blob	MergePartsStart	TTLDropMerge	112	0.00 B
+ttl-part-log	events_ssd	MergeParts	TTLDropMerge	109	425.89 KiB
+ttl-part-log	events_ssd	RemovePart	NotAMerge	221	1.03 GiB
+ttl-part-log	events_ssd	MergePartsStart	TTLDropMerge	109	0.00 B
+PHASE ttl-wait-end 2026-12-16T13:44:42Z
+settled	ssd	1120	960	192000000	10.31 GiB	default	0
+settled	blob	1120	960	192000000	10.31 GiB	object_cache	0
+objects	blob	86560	10.31 GiB
+PHASE queries-ssd-start 2026-12-16T13:44:47Z
+PHASE queries-ssd-end 2026-12-16T13:45:00Z
+PHASE queries-blob-start 2026-12-16T13:45:00Z
+PHASE queries-blob-end 2026-12-16T13:45:59Z
+PHASE batches-ssd-start 2026-12-16T13:45:59Z
+batch ssd hour 1: 4 inserts in 0.55 s, 4 active parts in the hour 20 s later
+batch ssd hour 2: 4 inserts in 0.74 s, 4 active parts in the hour 20 s later
+batch ssd hour 3: 4 inserts in 0.59 s, 4 active parts in the hour 20 s later
+batch ssd hour 4: 4 inserts in 0.58 s, 4 active parts in the hour 20 s later
+batch ssd hour 5: 4 inserts in 0.59 s, 4 active parts in the hour 20 s later
+batch ssd hour 6: 4 inserts in 0.58 s, 4 active parts in the hour 20 s later
+PHASE batches-ssd-end 2026-12-16T13:48:03Z
+PHASE batches-blob-start 2026-12-16T13:48:03Z
+batch blob hour 1: 4 inserts in 1.25 s, 4 active parts in the hour 20 s later
+batch blob hour 2: 4 inserts in 1.12 s, 4 active parts in the hour 20 s later
+batch blob hour 3: 4 inserts in 1.33 s, 4 active parts in the hour 20 s later
+batch blob hour 4: 4 inserts in 1.25 s, 4 active parts in the hour 20 s later
+batch blob hour 5: 4 inserts in 1.21 s, 4 active parts in the hour 20 s later
+batch blob hour 6: 4 inserts in 1.26 s, 4 active parts in the hour 20 s later
+PHASE batches-blob-end 2026-12-16T13:50:10Z
+PHASE load-ssd-start 2026-12-16T13:50:10Z
+load ssd: localhost:9000, queries: 335, QPS: 3.619, RPS: 24531481.579, MiB/s: 650.615, result RPS: 30.143, result MiB/s: 0.001. | 50% 0.980 sec.  95% 5.611 sec.  99% 6.029 sec.   | errors: 0
+PHASE load-ssd-end 2026-12-16T13:51:43Z
+PHASE load-blob-start 2026-12-16T13:51:43Z
+load blob: localhost:9000, queries: 275, QPS: 2.962, RPS: 20051663.276, MiB/s: 531.715, result RPS: 24.669, result MiB/s: 0.001. | 50% 1.637 sec.  95% 6.468 sec.  99% 7.344 sec.   | errors: 0
+PHASE load-blob-end 2026-12-16T13:53:16Z
+final	ssd	1152	968	193600000	10.39 GiB	default	0
+final	blob	1152	968	193600000	10.39 GiB	object_cache	0
+query	backend	run	ms	read_rows	read_bytes	parts	marks	blob_reads	from_blob	failed
+Q1_last_hour	blob	cold	5512	200000	4.01 MiB	1	25	1130	36.11 MiB	0
+Q1_last_hour	ssd	cold	32	200000	4.01 MiB	1	25	0	0.00 B	0
+Q1_last_hour	blob	warm	293	200000	4.01 MiB	1	25	0	0.00 B	0
+Q1_last_hour	ssd	warm	23	200000	4.01 MiB	1	25	0	0.00 B	0
+Q2_last_24h	blob	cold	285	4800000	41.20 MiB	28	600	206	42.31 MiB	0
+Q2_last_24h	ssd	cold	181	4800000	41.20 MiB	28	600	0	0.00 B	0
+Q2_last_24h	blob	warm	37	4800000	41.20 MiB	28	600	0	0.00 B	0
+Q2_last_24h	ssd	warm	40	4800000	41.20 MiB	28	600	0	0.00 B	0
+Q3_last_7d	blob	cold	11303	13185536	458.28 MiB	196	1708	2912	471.31 MiB	0
+Q3_last_7d	ssd	cold	1440	13185536	458.28 MiB	196	1708	0	0.00 B	0
+Q3_last_7d	blob	warm	884	13185536	458.28 MiB	196	1708	0	0.00 B	0
+Q3_last_7d	ssd	warm	633	13185536	458.28 MiB	196	1708	0	0.00 B	0
+Q4_all_40d	blob	cold	11418	192000000	2.15 GiB	1120	24000	4240	916.65 MiB	0
+Q4_all_40d	ssd	cold	2855	192000000	2.15 GiB	1120	24000	0	0.00 B	0
+Q4_all_40d	blob	warm	1045	192000000	2.15 GiB	1120	24000	0	0.00 B	0
+Q4_all_40d	ssd	warm	835	192000000	2.15 GiB	1120	24000	0	0.00 B	0
+Q5_one_user_40d	blob	cold	11460	63215440	482.30 MiB	1120	7720	2420	1.01 GiB	0
+Q5_one_user_40d	ssd	cold	1942	63215440	482.30 MiB	1120	7720	0	0.00 B	0
+Q5_one_user_40d	blob	warm	25	0	0.00 B	0	0	0	0.00 B	0
+Q5_one_user_40d	ssd	warm	35	0	0.00 B	0	0	0	0.00 B	0
+backend	kind	inserts	avg_ms	max_ms	blob_writes_per_insert
+blob	batch	24	247	313	14
+ssd	batch	24	86	143	0
+blob	loadbatch	8	589	698	14
+ssd	loadbatch	8	400	540	0
+table	merge_reason	merges	written
+events_blob	TTLDropMerge	112	437.61 KiB
+events_ssd	TTLDropMerge	109	425.89 KiB
+errors logged: 0
+0
+HOURLY-DONE

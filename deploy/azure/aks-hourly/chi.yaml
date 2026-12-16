@@ -56,7 +56,7 @@ spec:
           env:
           - name: BLOB_CONNECTION_STRING
             valueFrom: {secretKeyRef: {name: blob-sas, key: connection_string}}
-          resources: {requests: {cpu: "3", memory: 24Gi}, limits: {memory: 27Gi}}
+          resources: {requests: {cpu: "2500m", memory: 24Gi}, limits: {memory: 27Gi}}
           volumeMounts:
           - {name: data, mountPath: /var/lib/clickhouse}
     volumeClaimTemplates:

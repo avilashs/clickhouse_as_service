@@ -15,6 +15,7 @@ BASE=$(( $(date -u +%s) / 3600 * 3600 ))   # the current hour: history is the 96
 echo "rows per hour $R, current hour $(date -u -d @$BASE +%FT%TZ)"
 
 # ---------------------------------------------------------------- tables
+q "CREATE DATABASE IF NOT EXISTS bench ON CLUSTER bench" >/dev/null
 for t in ssd blob; do
   pol=default; [ $t = blob ] && pol=object
   q "CREATE TABLE IF NOT EXISTS bench.events_$t ON CLUSTER bench (
@@ -49,7 +50,7 @@ gen() { # table, first hour offset (largest), number of hours, rows per hour, ex
             [640, 800, 844, 720, 900, 1080][1 + cityHash64(number, 23) % 6],
             arraySlice(['promo', 'returning', 'new', 'vip'], 1 + cityHash64(number, 24) % 4, cityHash64(number, 25) % 3)
      FROM numbers($((nh * n)))
-     SETTINGS max_partitions_per_insert_block = 1000 $5"
+     SETTINGS max_partitions_per_insert_block = 1000 ${5:-}"
 }
 
 stats() { # table, label
@@ -131,7 +132,7 @@ for t in ssd blob; do
   ( sleep 15; for k in 7 8; do for part in 1 2 3 4; do gen $t $(( -k + 1 )) 1 $(( R / 4 )) ", log_comment = 'loadbatch|$t|$k|$part'"; done; sleep 20; done ) &
   clickhouse-benchmark -c 8 -t 90 --continue_on_errors < dash-$t.sql > load-$t.txt 2>&1
   wait
-  echo "load $t: $(grep -E 'QPS:' load-$t.txt | tail -1 | tr -s ' ') | $(grep -E '^(50|95|99)\.000%' load-$t.txt | tail -3 | tr -s '\t ' ' ' | tr '\n' ' ') | errors: $(grep -c '^Code:' load-$t.txt)"
+  echo "load $t: $(grep -E 'QPS:' load-$t.txt | tail -1 | tr -s ' ') | $(grep -E '^(50|95|99)(\.0+)?%' load-$t.txt | tail -3 | tr -s '\t ' ' ' | tr '\n' ' ') | errors: $(grep -c '^Code:' load-$t.txt)"
   ph load-$t-end
 done
 
