@@ -159,7 +159,7 @@ func TestRenderAzureObjectStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	sec := objectOf(d, "Secret", objectSecret)["stringData"].(map[string]any)
-	if sec["connection_string"] != "{{secret:clusters/"+in.Cluster.ID+"/object/connection-string}}" || len(sec) != 1 {
+	if sec["connection_string"] != "{{secret:clusters/"+in.Cluster.ID+"/object/connection-string|xml}}" || len(sec) != 1 {
 		t.Fatalf("azure secret %v", sec)
 	}
 	xml := objectOf(d, "ClickHouseInstallation", "")["spec"].(map[string]any)["configuration"].(map[string]any)["files"].(map[string]any)[objectConfigFile].(string)

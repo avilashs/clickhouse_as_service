@@ -1,0 +1,52 @@
+# Cost cap that needs no ARM access: after DEADLINE_SECONDS this pod (on the system node) deletes the
+# ClickHouse and Keeper installations and every PVC in namespace ch. The ClickHouse pool then has no
+# pods, and the cluster autoscaler (minCount 0) removes its nodes. Left billing afterwards: the
+# system node, the load balancer and its IP (about $0.07/hour) until the resource group is deleted.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: teardown-timer, namespace: ch}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: teardown-timer, namespace: ch}
+rules:
+- apiGroups: [clickhouse.altinity.com]
+  resources: [clickhouseinstallations]
+  verbs: [delete]
+- apiGroups: [clickhouse-keeper.altinity.com]
+  resources: [clickhousekeeperinstallations]
+  verbs: [delete]
+- apiGroups: [""]
+  resources: [persistentvolumeclaims]
+  verbs: [list, delete, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: teardown-timer, namespace: ch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: teardown-timer}
+subjects: [{kind: ServiceAccount, name: teardown-timer, namespace: ch}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: teardown-timer, namespace: ch}
+spec:
+  serviceAccountName: teardown-timer
+  restartPolicy: OnFailure
+  nodeSelector: {kubernetes.azure.com/mode: system}
+  containers:
+  - name: timer
+    image: curlimages/curl:8.11.1
+    env: [{name: DEADLINE_SECONDS, value: "14400"}]
+    command: [sh, -c]
+    args:
+    - |
+      echo "teardown at $(date -u -d @$(( $(date +%s) + DEADLINE_SECONDS )) 2>/dev/null || echo +$DEADLINE_SECONDS s)"
+      sleep "$DEADLINE_SECONDS"
+      T=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token); CA=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt; API=https://kubernetes.default.svc
+      for u in apis/clickhouse.altinity.com/v1/namespaces/ch/clickhouseinstallations/bench \
+               apis/clickhouse-keeper.altinity.com/v1/namespaces/ch/clickhousekeeperinstallations/bench; do
+        curl -sS --cacert $CA -H "Authorization: Bearer $T" -X DELETE $API/$u -o /dev/null -w "DELETE $u %{http_code}\n"
+      done
+      sleep 120
+      curl -sS --cacert $CA -H "Authorization: Bearer $T" -X DELETE $API/api/v1/namespaces/ch/persistentvolumeclaims -o /dev/null -w "DELETE pvcs %{http_code}\n"
+      echo done; sleep infinity

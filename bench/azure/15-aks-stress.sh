@@ -22,9 +22,9 @@ for c in 4 16 64; do
   echo "   errors: $(grep -c '^Code:' c$c.txt), memory-limit: $(grep -c 'Code: 241' c$c.txt)"
   echo "   peak query memory in query_log during this level: $($C -q "SYSTEM FLUSH LOGS; SELECT formatReadableSize(max(memory_usage)) FROM system.query_log WHERE event_time > now() - 70 AND type != 'QueryStart'")"
 done
-echo "== (c) ingest: 4 writers x 12 inserts x 1M rows (200-byte payload) into a replicated table on the jbod policy"
+echo "== (c) ingest: 4 writers x 12 inserts x 1M rows (200-byte payload) into a replicated table on the ${POLICY:-jbod} policy"
 $C -q "DROP TABLE IF EXISTS bench.ingest ON CLUSTER bench SYNC"
-$C -q "CREATE TABLE bench.ingest ON CLUSTER bench (ts DateTime, id UInt64, k String, v Float64, pad String) ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/bench/ingest','{replica}') PARTITION BY toYYYYMMDD(ts) ORDER BY (k, ts) SETTINGS storage_policy='jbod'" >/dev/null
+$C -q "CREATE TABLE bench.ingest ON CLUSTER bench (ts DateTime, id UInt64, k String, v Float64, pad String) ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/bench/ingest','{replica}') PARTITION BY toYYYYMMDD(ts) ORDER BY (k, ts) SETTINGS storage_policy='${POLICY:-jbod}'" >/dev/null
 S=$(date +%s)
 for w in 1 2 3 4; do ( for i in $(seq 1 12); do $C -q "INSERT INTO bench.ingest SELECT now() - rand()%86400, rand64(), concat('k', toString(rand()%5000)), rand()/1e9, randomPrintableASCII(200) FROM numbers(1000000)" || true; done ) & done; wait
 E=$(date +%s); R=$($C -q "SELECT count() FROM bench.ingest")

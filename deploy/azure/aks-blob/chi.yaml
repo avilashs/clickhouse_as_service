@@ -1,0 +1,64 @@
+# ClickHouse on Azure Blob (ADR-0009 "object" backend), same shape as the SSD run 2: 1 shard x 3
+# replicas, one pod per E4as_v5 node, 24 GiB requested / 27 GiB limit. Table data lives in the
+# storage account's `chbench` container; each replica's 128 GiB Standard SSD volume holds the disk
+# metadata, a 64 GiB read cache, temporary data and the system logs. Zero-copy replication is off,
+# so each replica keeps its own copy in the container (as ReplicatedMergeTree on SSDs does).
+# The connection string (blob endpoint + container SAS) comes from the Secret `blob-sas`.
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata: {name: bench, namespace: ch}
+spec:
+  defaults: {templates: {podTemplate: ch, dataVolumeClaimTemplate: data}}
+  configuration:
+    zookeeper: {nodes: [{host: keeper-bench, port: 2181}]}
+    clusters:
+    - name: bench
+      layout: {shardsCount: 1, replicasCount: 3}
+    files:
+      config.d/storage.xml: |
+        <clickhouse>
+          <storage_configuration>
+            <disks>
+              <object>
+                <type>azure_blob_storage</type>
+                <connection_string from_env="BLOB_CONNECTION_STRING"/>
+                <container_name>chbench</container_name>
+                <container_already_exists>true</container_already_exists>
+                <metadata_path>/var/lib/clickhouse/disks/object/</metadata_path>
+              </object>
+              <object_cache>
+                <type>cache</type>
+                <disk>object</disk>
+                <path>/var/lib/clickhouse/disks/object_cache/</path>
+                <max_size>68719476736</max_size>
+                <cache_on_write_operations>1</cache_on_write_operations>
+              </object_cache>
+            </disks>
+            <policies>
+              <object><volumes><main><disk>object_cache</disk></main></volumes></object>
+            </policies>
+          </storage_configuration>
+          <merge_tree><allow_remote_fs_zero_copy_replication>0</allow_remote_fs_zero_copy_replication></merge_tree>
+        </clickhouse>
+  templates:
+    podTemplates:
+    - name: ch
+      spec:
+        nodeSelector: {pool: clickhouse}
+        securityContext: {fsGroup: 101}
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {clickhouse.altinity.com/chi: bench}}
+              topologyKey: kubernetes.io/hostname
+        containers:
+        - name: clickhouse
+          image: clickhouse/clickhouse-server:26.8.34.13
+          env:
+          - name: BLOB_CONNECTION_STRING
+            valueFrom: {secretKeyRef: {name: blob-sas, key: connection_string}}
+          resources: {requests: {cpu: "3", memory: 24Gi}, limits: {memory: 27Gi}}
+          volumeMounts:
+          - {name: data, mountPath: /var/lib/clickhouse}
+    volumeClaimTemplates:
+    - {name: data, spec: {accessModes: [ReadWriteOnce], storageClassName: chxfs, resources: {requests: {storage: 128Gi}}}}

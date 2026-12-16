@@ -11,14 +11,30 @@ import base64, io, json, os, sys, time, urllib.request, urllib.error, zipfile
 
 SUB = os.environ.get("AZ_SUBSCRIPTION", "e774ba68-f476-4f26-a9dd-8474c0de8cb6")
 RG = os.environ.get("AZ_RG", "rg-chbench-aks")
-NAME = "chbench-aks"
+NAME = os.environ.get("AZ_AKS", "chbench-aks")
+# AZ_TOKEN_FILE: a file holding an ARM bearer token, for when the proxy does not add one
+TOKEN_FILE = os.environ.get("AZ_TOKEN_FILE")
 ARM = "https://management.azure.com"
 
 
 def call(method, url, body=None):
     if url.startswith("/"):
         url = ARM + url
-    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if TOKEN_FILE:
+        headers["Authorization"] = "Bearer " + open(TOKEN_FILE).read().strip()
+    req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode(), headers=headers)
+    for attempt in range(5):  # connection resets happen; ARM GETs and these PUTs are idempotent
+        try:
+            r = urllib.request.urlopen(req, timeout=180)
+            raw = r.read()
+            return r.status, (json.loads(raw) if raw else {}), r.headers
+        except urllib.error.HTTPError:
+            break
+        except (urllib.error.URLError, ConnectionError, TimeoutError):
+            if attempt == 4:
+                raise
+            time.sleep(5 * (attempt + 1))
     try:
         r = urllib.request.urlopen(req, timeout=180)
         raw = r.read()
@@ -74,6 +90,10 @@ def main():
         c = (f"kubectl cp {base} ch/{pod}:/tmp/{base} -c clickhouse && kubectl exec -n ch {pod} -c clickhouse -- "
              f"bash -c 'nohup bash /tmp/{base} {args} > /tmp/{base}.log 2>&1 < /dev/null & echo started {base}'")
         print(invoke(c, [script])[1])
+    elif cmd == "arm":  # aks.py arm METHOD PATH [json-file]: a raw ARM call
+        body = json.load(open(sys.argv[4])) if len(sys.argv) > 4 else None
+        st, b, _ = call(sys.argv[2], sys.argv[3], body)
+        print(st, json.dumps(b)[:4000])
     elif cmd == "cat":
         print(invoke(f"kubectl exec -n ch {sys.argv[2]} -c clickhouse -- cat {sys.argv[3]}")[1])
     else:

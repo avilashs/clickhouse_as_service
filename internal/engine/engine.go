@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/avilashs/clickhouse_as_service/internal/model"
@@ -191,13 +193,18 @@ type Engine interface {
 // Secret references. Render emits these placeholders instead of secret values; the control
 // plane substitutes them only when serving desired state to the authenticated cell agent, so
 // secret values are never stored in PostgreSQL (design §4).
-var secretRefRE = regexp.MustCompile(`\{\{secret:([a-z0-9/_\-.]+)(\|sha256)?\}\}`)
+var secretRefRE = regexp.MustCompile(`\{\{secret:([a-z0-9/_\-.]+)(\|sha256|\|xml)?\}\}`)
 
 // SecretRef returns the placeholder for a secret value.
 func SecretRef(name string) string { return "{{secret:" + name + "}}" }
 
 // SecretSHA256Ref returns the placeholder for the hex SHA-256 of a secret value.
 func SecretSHA256Ref(name string) string { return "{{secret:" + name + "|sha256}}" }
+
+// SecretXMLRef returns the placeholder for a secret value escaped as XML text: for values that a
+// server pastes into an XML configuration (ClickHouse's from_env does not escape what it inserts,
+// so the "&" of an Azure SAS connection string breaks the whole config).
+func SecretXMLRef(name string) string { return "{{secret:" + name + "|xml}}" }
 
 // ResolveSecrets replaces every placeholder in s using lookup.
 func ResolveSecrets(s string, lookup func(name string) (string, error)) (string, error) {
@@ -211,9 +218,14 @@ func ResolveSecrets(s string, lookup func(name string) (string, error)) (string,
 			}
 			return m
 		}
-		if parts[2] == "|sha256" {
+		switch parts[2] {
+		case "|sha256":
 			sum := sha256.Sum256([]byte(v))
 			return hex.EncodeToString(sum[:])
+		case "|xml":
+			var b strings.Builder
+			_ = xml.EscapeText(&b, []byte(v))
+			return b.String()
 		}
 		return v
 	})

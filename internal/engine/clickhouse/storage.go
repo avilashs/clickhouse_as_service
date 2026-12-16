@@ -84,7 +84,8 @@ func objectSecretObj(n names, cell model.Cell, gen int64) engine.Object {
 	data := map[string]any{}
 	names := model.ObjectSecrets(n.id, gen)
 	if cell.Storage.Object.Kind == model.ObjectAzure {
-		data["connection_string"] = engine.SecretRef(names.ConnectionString)
+		// the server pastes it into its XML config through from_env, unescaped: a SAS has "&"
+		data["connection_string"] = engine.SecretXMLRef(names.ConnectionString)
 	} else {
 		data["access_key"] = engine.SecretRef(names.AccessKey)
 		data["secret_key"] = engine.SecretRef(names.SecretKey)
