@@ -1,0 +1,133 @@
+{
+ "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+ "contentVersion": "1.0.0.0",
+ "parameters": {
+  "location": {
+   "type": "string",
+   "defaultValue": "centralindia"
+  },
+  "kubernetesVersion": {
+   "type": "string",
+   "defaultValue": "1.36"
+  },
+  "chNodeCount": {
+   "type": "int",
+   "defaultValue": 3
+  },
+  "chVmSize": {
+   "type": "string",
+   "defaultValue": "Standard_E4as_v5"
+  },
+  "storageAccountName": {
+   "type": "string"
+  },
+  "clusterName": {
+   "type": "string",
+   "defaultValue": "chhourly-aks"
+  }
+ },
+ "resources": [
+  {
+   "type": "Microsoft.Storage/storageAccounts",
+   "apiVersion": "2023-05-01",
+   "name": "[parameters('storageAccountName')]",
+   "location": "[parameters('location')]",
+   "sku": {
+    "name": "Standard_LRS"
+   },
+   "kind": "StorageV2",
+   "tags": {
+    "purpose": "clickhouse-hourly-benchmark"
+   },
+   "properties": {
+    "accessTier": "Hot",
+    "minimumTlsVersion": "TLS1_2",
+    "allowBlobPublicAccess": false,
+    "supportsHttpsTrafficOnly": true,
+    "allowSharedKeyAccess": true,
+    "publicNetworkAccess": "Enabled"
+   }
+  },
+  {
+   "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+   "apiVersion": "2023-05-01",
+   "name": "[concat(parameters('storageAccountName'), '/default/chbench')]",
+   "dependsOn": [
+    "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]"
+   ],
+   "properties": {
+    "publicAccess": "None"
+   }
+  },
+  {
+   "type": "Microsoft.ContainerService/managedClusters",
+   "apiVersion": "2024-05-01",
+   "name": "[parameters('clusterName')]",
+   "location": "[parameters('location')]",
+   "sku": {
+    "name": "Base",
+    "tier": "Free"
+   },
+   "identity": {
+    "type": "SystemAssigned"
+   },
+   "properties": {
+    "dnsPrefix": "chhourly",
+    "kubernetesVersion": "[parameters('kubernetesVersion')]",
+    "enableRBAC": true,
+    "agentPoolProfiles": [
+     {
+      "name": "sys",
+      "mode": "System",
+      "count": 1,
+      "vmSize": "Standard_D2as_v5",
+      "osType": "Linux",
+      "osDiskSizeGB": 64,
+      "osDiskType": "Managed",
+      "type": "VirtualMachineScaleSets",
+      "availabilityZones": [
+       "1"
+      ]
+     },
+     {
+      "name": "chpool",
+      "mode": "User",
+      "count": 2,
+      "vmSize": "[parameters('chVmSize')]",
+      "osType": "Linux",
+      "osDiskSizeGB": 64,
+      "osDiskType": "Managed",
+      "type": "VirtualMachineScaleSets",
+      "availabilityZones": [
+       "1",
+       "2",
+       "3"
+      ],
+      "nodeLabels": {
+       "pool": "clickhouse"
+      },
+      "enableAutoScaling": true,
+      "minCount": 0,
+      "maxCount": 2
+     }
+    ],
+    "networkProfile": {
+     "networkPlugin": "azure",
+     "networkPluginMode": "overlay",
+     "loadBalancerSku": "standard",
+     "outboundType": "loadBalancer"
+    },
+    "autoUpgradeProfile": {
+     "upgradeChannel": "none"
+    },
+    "autoScalerProfile": {
+     "scale-down-unneeded-time": "5m",
+     "scale-down-delay-after-add": "5m"
+    }
+   },
+   "tags": {
+    "purpose": "clickhouse-hourly-benchmark"
+   }
+  }
+ ]
+}
